@@ -32,6 +32,7 @@ vars:
     - chezmoi
     - tailscale_client
     - dev_user
+    - herdr
 
 silent: true
 
