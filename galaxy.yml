@@ -12,7 +12,7 @@ description: >-
   specsdeployd deploy receiver, ansible-pull, a cloud-init default login user
   for images, block storage volumes mounted by label, a WireGuard admin hub,
   UpCloud floating IPs held through netplan, the NetBird and Tailscale clients, Pocket ID and
-  the NetBird server and dashboard as Podman Quadlets behind Caddy, chezmoi applying a dotfiles repo for the dev user, and a
+  the NetBird server and dashboard as Podman Quadlets behind Caddy, a thin-host dev user with Task and mise, chezmoi applying a dotfiles repo for it, and a
   console-only break-glass user.
 license:
   - MIT
