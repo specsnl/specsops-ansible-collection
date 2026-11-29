@@ -1,0 +1,9 @@
+# Managed by Ansible — specsnl.specsops.autostop
+[Unit]
+Description=Power off after the herdr-autostop idle or uptime limit
+Documentation=https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/autostop/README.md
+
+[Service]
+Type=oneshot
+Environment=HERDR_AUTOSTOP_USER={{ autostop_user }}
+ExecStart={{ autostop_bin }} check

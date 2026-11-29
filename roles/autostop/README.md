@@ -1,0 +1,116 @@
+# specsnl.specsops.autostop
+
+`herdr-autostop`: a power-off the user controls, for dev hosts on Ubuntu 26.04. On
+UpCloud Cloud Native plans a stopped server bills no CPU or RAM, so a forgotten box
+should switch itself off. A guest power-off leaves the UpCloud server `stopped`.
+
+The role installs `/usr/local/bin/herdr-autostop` and a systemd timer that runs its
+check every 5 minutes, writes the default mode once, and lets the dev user run exactly
+this command as root through sudo.
+
+## Variables
+
+| Variable         | Default                                  | Description                                                        |
+|------------------|------------------------------------------|--------------------------------------------------------------------|
+| `autostop_mode`  | `idle`                                   | Mode of a new config: `off`, `idle` or `after`                     |
+| `autostop_hours` | `3`                                      | Hours of a new config, 1–168                                       |
+| `autostop_user`  | `{{ dev_user_name \| default('code') }}` | User whose hc terminals count, and who may run the command as root |
+
+`autostop_mode` and `autostop_hours` only seed `/etc/herdr-autostop.conf`: the file is
+written with `force: false`, so once it exists it belongs to the user and later runs
+leave it alone.
+
+## Modes
+
+| Mode         | Powers off                                                                     |
+|--------------|--------------------------------------------------------------------------------|
+| `off`        | never                                                                          |
+| `idle <N>h`  | after N hours without an SSH or mosh session and without a working hc terminal |
+| `after <N>h` | N hours after boot, whatever is running                                        |
+
+## Commands
+
+```sh
+herdr-autostop status               # mode, current activity, when it powers off
+herdr-autostop enable --idle 2h     # power off after 2 idle hours
+herdr-autostop enable --after 8h    # power off 8 hours after boot
+herdr-autostop disable              # never power off
+herdr-autostop snooze 1h            # put the power-off back to an hour from now
+```
+
+`status` needs no privileges. The others write `/etc/herdr-autostop.conf` or the state in
+`/var/lib/herdr-autostop` and re-run themselves through `sudo`, which the sudoers entry
+allows for `autostop_user` without a password. The entry names this command and nothing
+else, and `sudo` resets the environment, so the paths the script reads cannot be
+redirected. Every argument is checked: hours are whole numbers from 1 to 168.
+
+## What counts as activity
+
+In `idle` mode the check counts:
+
+- **logins with a terminal**, from `who`: SSH with a pty, mosh (through utempter) and
+  the console;
+- **SSH sessions without a terminal**, the `sshd-session: <user>@notty` processes, which
+  is how VS Code Remote-SSH and Zed remote connect. `who` does not list them;
+- **hc terminals whose agent is `working`**, from `hc ls --json` run as `autostop_user`.
+  Only local terminals count, not ones on other machines.
+
+Two exceptions keep an idle box from looking busy:
+
+- the SSH connection hc on a laptop keeps to this machine (it ends in `herdr-core
+  connect`) does not count, as it stays up as long as the laptop is open;
+- hc is only asked while the user's core runs, as an hc command would otherwise start
+  one. No core means no terminals.
+
+When hc does not answer, the check counts that as activity: a monitoring failure never
+powers off a machine with work running. The idle clock starts at boot, or at the first
+check after `enable --idle`, and restarts at every check that sees activity.
+
+## The warning
+
+15 minutes before the power-off the check warns with `wall` and, while the user's core
+runs, a short-lived hc terminal named `herdr-autostop` that shows the message in Herdr.
+A power-off always follows a warning at least 15 minutes old, so a check that comes late
+(after a suspend, say) warns first. Activity, `snooze` or `disable` in the meantime
+cancel it.
+
+## Files
+
+| Path                                       | Content                                                             |
+|--------------------------------------------|---------------------------------------------------------------------|
+| `/usr/local/bin/herdr-autostop`            | the script                                                          |
+| `/etc/herdr-autostop.conf`                 | `mode=` and `hours=`; written once by the role, then by the command |
+| `/var/lib/herdr-autostop/`                 | `last-active`, `snooze-until`, `warned-at` (epoch seconds)          |
+| `/etc/systemd/system/herdr-autostop.timer` | `OnBootSec=5min`, `OnUnitActiveSec=5min`                            |
+| `/etc/sudoers.d/herdr-autostop`            | `<user> ALL=(root) NOPASSWD: /usr/local/bin/herdr-autostop`         |
+
+A config the script cannot parse counts as `off`, so the machine is never powered off
+because of a broken file. State from before the last boot is ignored.
+
+## Tests
+
+`molecule/default/tests/test-herdr-autostop.sh` tests the script's decisions with a fake
+clock and fake `who`, `ps`, `pgrep`, `hc ls`, `wall`, `systemctl` and `sudo` on `PATH`.
+Molecule runs it against the installed script; it also runs on its own, as a user other
+than root:
+
+```sh
+bash roles/autostop/molecule/default/tests/test-herdr-autostop.sh roles/autostop/files/herdr-autostop
+```
+
+## Containers
+
+In a container, as during a Packer build, the timer is enabled but not started.
+Detection follows the collection's convention; set `autostop_in_container` to override
+it.
+
+## Example
+
+```yaml
+- hosts: herdr
+  become: true
+  roles:
+    - specsnl.specsops.dev_user
+    - specsnl.specsops.herdr
+    - specsnl.specsops.autostop
+```
