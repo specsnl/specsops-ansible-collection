@@ -28,6 +28,7 @@ vars:
     - pocket_id
     - netbird_server
     - breakglass_user
+    - docker
 
 silent: true
 
