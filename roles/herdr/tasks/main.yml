@@ -1,0 +1,130 @@
+---
+- name: Assert the architecture maps to the release artifacts
+  ansible.builtin.assert:
+    that:
+      - herdr_arch in herdr_checksums
+      - herdr_arch in herdr_core_checksums
+    fail_msg: >-
+      No pinned herdr or herdr-core build for {{ herdr_arch }} — this role installs
+      the x86_64 and aarch64 releases.
+    quiet: true
+
+- name: Look up the herdr user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ herdr_user }}"
+    fail_key: false
+
+- name: Assert the herdr user exists
+  ansible.builtin.assert:
+    that: ansible_facts['getent_passwd'][herdr_user] is not none
+    fail_msg: >-
+      herdr_user ({{ herdr_user }}) does not exist. Run the dev_user role first,
+      or point herdr_user at an existing user.
+    quiet: true
+
+- name: Read the herdr user's home
+  ansible.builtin.set_fact:
+    herdr_user_gid: "{{ ansible_facts['getent_passwd'][herdr_user][2] }}"
+    herdr_user_home: "{{ ansible_facts['getent_passwd'][herdr_user][4] }}"
+
+# The checksum is pinned here rather than read from the release, so a replaced
+# artifact never installs.
+- name: Install the herdr binary
+  ansible.builtin.get_url:
+    url: "{{ herdr_url }}"
+    dest: "{{ herdr_bin_dir }}/herdr"
+    checksum: "{{ herdr_checksums[herdr_arch] }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+# The archive is only needed until it is unpacked; /tmp does not outlive a
+# reboot, and a re-run must not download it again.
+- name: Stat the unpacked herdr-core
+  ansible.builtin.stat:
+    path: "{{ herdr_core_dir }}/herdr-core"
+  register: herdr_core_binary
+
+- name: Download the herdr-core archive
+  ansible.builtin.get_url:
+    url: "{{ herdr_core_url }}"
+    dest: "/tmp/herdr-core-{{ herdr_core_version }}-linux-{{ herdr_arch }}.tar.gz"
+    checksum: "{{ herdr_core_checksums[herdr_arch] }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not herdr_core_binary.stat.exists
+
+- name: Ensure the herdr-core version directory exists
+  ansible.builtin.file:
+    path: "{{ herdr_core_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Unpack herdr-core
+  ansible.builtin.unarchive:
+    src: "/tmp/herdr-core-{{ herdr_core_version }}-linux-{{ herdr_arch }}.tar.gz"
+    dest: "{{ herdr_core_dir }}"
+    remote_src: true
+    include:
+      - herdr-core
+    owner: root
+    group: root
+  when: not herdr_core_binary.stat.exists
+
+# On PATH as herdr-core, which is what hc on another machine looks for over
+# SSH, and as hc.
+- name: Link herdr-core and hc onto the PATH
+  ansible.builtin.file:
+    src: "{{ item.src }}"
+    dest: "{{ herdr_bin_dir }}/{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - { src: "{{ herdr_core_dir }}/herdr-core", dest: herdr-core }
+    - { src: herdr-core, dest: hc }
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Enable lingering for the herdr user
+  ansible.builtin.command:
+    argv: [loginctl, enable-linger, --, "{{ herdr_user }}"]
+    creates: "/var/lib/systemd/linger/{{ herdr_user }}"
+  when: herdr_linger | bool
+
+- name: Disable lingering for the herdr user
+  ansible.builtin.command:
+    argv: [loginctl, disable-linger, --, "{{ herdr_user }}"]
+    removes: "/var/lib/systemd/linger/{{ herdr_user }}"
+  when: not (herdr_linger | bool)
+
+# One item per level: a single deep path would leave the parents owned by root.
+# u+rwx only adds bits, so an existing ~/.config keeps the mode the user chose.
+- name: Ensure the user's herdr config directory exists
+  ansible.builtin.file:
+    path: "{{ herdr_user_home }}/{{ item }}"
+    state: directory
+    owner: "{{ herdr_user }}"
+    group: "{{ herdr_user_gid }}"
+    mode: u+rwx
+  loop:
+    - .config
+    - .config/herdr
+  when: herdr_disable_version_check | bool
+
+# Only this key is touched, so the rest of the user's config stays theirs. The
+# background check only announces releases; herdr update needs root here anyway.
+- name: Turn off herdr's background version check
+  community.general.ini_file:
+    path: "{{ herdr_user_home }}/.config/herdr/config.toml"
+    section: update
+    option: version_check
+    value: "false"
+    create: true
+    owner: "{{ herdr_user }}"
+    group: "{{ herdr_user_gid }}"
+    mode: u+rw
+  when: herdr_disable_version_check | bool

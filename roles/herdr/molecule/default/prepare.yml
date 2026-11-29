@@ -1,0 +1,36 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # Stand-in for the dev_user role.
+    - name: Create the dev user
+      ansible.builtin.user:
+        name: code
+        uid: 2000
+        create_home: true
+        shell: /bin/bash
+
+    - name: Create the user's herdr config directory
+      ansible.builtin.file:
+        path: "/home/code/{{ item }}"
+        state: directory
+        owner: code
+        group: code
+        mode: "0755"
+      loop:
+        - .config
+        - .config/herdr
+
+    # A config the user already has: the role may only add its own key.
+    - name: Write an existing herdr config
+      ansible.builtin.copy:
+        content: |
+          onboarding = false
+
+          [update]
+          channel = "stable"
+        dest: /home/code/.config/herdr/config.toml
+        owner: code
+        group: code
+        mode: "0600"

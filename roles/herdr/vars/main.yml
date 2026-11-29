@@ -1,0 +1,9 @@
+---
+herdr_arch: "{{ ansible_facts['architecture'] }}"
+herdr_url: "{{ herdr_release_base_url }}/v{{ herdr_version }}/herdr-linux-{{ herdr_arch }}"
+herdr_core_archive: "herdr-core-linux-{{ herdr_arch }}.tar.gz"
+herdr_core_url: "{{ herdr_core_release_base_url }}/{{ herdr_core_version }}/{{ herdr_core_archive }}"
+
+herdr_bin_dir: /usr/local/bin
+# One directory per version: a core started from an older one keeps its binary.
+herdr_core_dir: "/usr/local/lib/herdr-core/{{ herdr_core_version }}"

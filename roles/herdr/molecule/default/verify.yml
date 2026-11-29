@@ -1,0 +1,135 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    # Through a login shell, so the binaries are on the user's PATH too.
+    - name: Read the herdr, hc and herdr-core versions as the dev user
+      ansible.builtin.command:
+        argv: [su, --login, code, --command, "{{ item }} --version"]
+      register: herdr_versions
+      changed_when: false
+      loop:
+        - herdr
+        - hc
+        - herdr-core
+
+    - name: Assert the pinned releases answer
+      ansible.builtin.assert:
+        that:
+          - herdr_versions.results[0].stdout is search(' 0\.9\.5$')
+          - herdr_versions.results[1].stdout is search(' 0\.1\.22$')
+          - herdr_versions.results[2].stdout is search(' 0\.1\.22$')
+        fail_msg: "{{ herdr_versions.results | map(attribute='stdout') | list }}"
+
+    # What hc on another machine runs over SSH to find the core.
+    - name: Look up herdr-core the way a remote hc does
+      ansible.builtin.command:
+        argv: [su, code, --command, "sh -c 'command -v herdr-core'"]
+      register: herdr_core_path
+      changed_when: false
+
+    - name: Assert a remote hc finds the system herdr-core
+      ansible.builtin.assert:
+        that: herdr_core_path.stdout == '/usr/local/bin/herdr-core'
+        fail_msg: "command -v herdr-core gave {{ herdr_core_path.stdout }}"
+
+    - name: Stat the installed binaries
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: herdr_binaries
+      loop:
+        - /usr/local/bin/herdr
+        - /usr/local/lib/herdr-core/0.1.22/herdr-core
+
+    - name: Assert the binaries belong to root
+      ansible.builtin.assert:
+        that:
+          - item.stat.pw_name == 'root'
+          - not item.stat.wgrp
+          - not item.stat.woth
+        fail_msg: "{{ item.item }} is writable by others than root"
+      loop: "{{ herdr_binaries.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat the linger marker
+      ansible.builtin.stat:
+        path: /var/lib/systemd/linger/code
+      register: herdr_linger_marker
+
+    - name: Read the dev user's linger state
+      ansible.builtin.command:
+        argv: [loginctl, show-user, code, --property=Linger]
+      register: herdr_linger_state
+      changed_when: false
+
+    - name: Assert lingering is enabled
+      ansible.builtin.assert:
+        that:
+          - herdr_linger_marker.stat.exists
+          - herdr_linger_state.stdout == 'Linger=yes'
+        fail_msg: "linger marker {{ herdr_linger_marker.stat.exists }}, loginctl: {{ herdr_linger_state.stdout }}"
+
+    - name: Read the user's herdr config
+      ansible.builtin.slurp:
+        src: /home/code/.config/herdr/config.toml
+      register: herdr_config
+
+    - name: Stat the user's herdr config
+      ansible.builtin.stat:
+        path: /home/code/.config/herdr/config.toml
+      register: herdr_config_stat
+
+    - name: Assert the version check is off and the user's keys survived
+      ansible.builtin.assert:
+        that:
+          - herdr_config.content | b64decode is search('(?m)^onboarding = false$')
+          - herdr_config.content | b64decode is search('(?ms)^\[update\]$.*^channel = "stable"$')
+          - herdr_config.content | b64decode is search('(?ms)^\[update\]$.*^version_check = false$')
+          - herdr_config_stat.stat.pw_name == 'code'
+          - herdr_config_stat.stat.mode == '0600'
+        fail_msg: "{{ herdr_config.content | b64decode }} ({{ herdr_config_stat.stat.pw_name }}, {{ herdr_config_stat.stat.mode }})"
+
+    # herdr itself must accept the file: an invalid value shows a startup warning.
+    - name: Ask herdr for its resolved config
+      ansible.builtin.command:
+        argv: [su, --login, code, --command, "herdr --help"]
+      register: herdr_help
+      changed_when: false
+
+    - name: Assert herdr resolves the user's config
+      ansible.builtin.assert:
+        that: herdr_help.stdout is search('/home/code/\.config/herdr/config\.toml')
+        fail_msg: "{{ herdr_help.stdout }}"
+
+    # The check below runs the role again, so it runs last.
+    - name: Include herdr role with checksums that do not match
+      block:
+        - name: Include herdr role
+          ansible.builtin.include_role:
+            name: specsnl.specsops.herdr
+          vars:
+            dev_user_name: code
+            herdr_checksums:
+              x86_64: sha256:0000000000000000000000000000000000000000000000000000000000000000
+              aarch64: sha256:0000000000000000000000000000000000000000000000000000000000000000
+        - name: Fail because the role did not
+          ansible.builtin.fail:
+            msg: The role installed a herdr binary that does not match its checksum
+      rescue:
+        - name: Assert the role failed on the download
+          ansible.builtin.assert:
+            that: ansible_failed_task.name is search('Install the herdr binary')
+            fail_msg: "Unexpected failure in {{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default('') }}"
+
+        - name: Read the herdr version after the failed run
+          ansible.builtin.command:
+            argv: [/usr/local/bin/herdr, --version]
+          register: herdr_version_after
+          changed_when: false
+
+        - name: Assert the pinned herdr was kept
+          ansible.builtin.assert:
+            that: herdr_version_after.stdout is search(' 0\.9\.5$')
+            fail_msg: "{{ herdr_version_after.stdout }}"

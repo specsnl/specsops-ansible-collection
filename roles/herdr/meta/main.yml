@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: herdr
+  namespace: specsnl
+  author: Ilyes Ahidar
+  description: Pinned herdr and herdr-core (hc) release binaries, checked by checksum, with lingering so terminals survive logout
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - resolute
+  galaxy_tags:
+    - ubuntu
+    - resolute
+    - development
+    - terminal
+    - systemd
+dependencies: []
