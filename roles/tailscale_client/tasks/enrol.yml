@@ -1,0 +1,57 @@
+---
+- name: Enable and start tailscaled
+  ansible.builtin.systemd_service:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: Read the Tailscale client status
+  ansible.builtin.command:
+    argv: [tailscale, status, --json]
+  register: tailscale_client_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Decide whether the client still has to log in
+  ansible.builtin.set_fact:
+    tailscale_client_up: >-
+      {{ (tailscale_client_status.stdout | trim).startswith('{')
+         and (tailscale_client_status.stdout | from_json).BackendState | default('')
+             in tailscale_client_up_states }}
+
+# Skipped on a node that is already logged in, so a one-off auth key is used once.
+- name: Bring the Tailscale client up with the auth key
+  ansible.builtin.command:
+    argv: "{{ tailscale_client_up_argv }}"
+  vars:
+    tailscale_client_up_argv: >-
+      {{ ['tailscale', 'up',
+          '--auth-key=' ~ tailscale_client_auth_key,
+          '--hostname=' ~ tailscale_client_hostname,
+          '--timeout=' ~ tailscale_client_up_timeout]
+         + (['--advertise-tags=' ~ (tailscale_client_tags | join(','))] if tailscale_client_tags else [])
+         + (['--ssh'] if tailscale_client_ssh | bool else [])
+         + tailscale_client_up_extra_args }}
+  changed_when: true
+  no_log: true
+  when: not (tailscale_client_up | bool)
+
+# `tailscale up` resets this preference to unset, and an unset node follows the
+# tailnet's auto-update setting, whose updater installs an exact version past the
+# apt pin. Turned off explicitly, the pin decides.
+- name: Read the Tailscale client preferences
+  ansible.builtin.command:
+    argv: [tailscale, debug, prefs]
+  register: tailscale_client_prefs
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Turn off the Tailscale client's own updater
+  ansible.builtin.command:
+    argv: [tailscale, set, --auto-update=false]
+  changed_when: true
+  when: >-
+    not ((tailscale_client_prefs.stdout | trim).startswith('{')
+         and ((tailscale_client_prefs.stdout | from_json).AutoUpdate | default({})).Apply | default(none) is false)

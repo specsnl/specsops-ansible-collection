@@ -1,0 +1,13 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    # Molecule's container runs systemd, so let the role start the daemon.
+    docker_in_container: false
+    docker_users:
+      - code
+  tasks:
+    - name: Include docker role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.docker

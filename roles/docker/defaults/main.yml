@@ -1,0 +1,24 @@
+---
+docker_repo_url: https://download.docker.com/linux/ubuntu
+docker_repo_key_url: https://download.docker.com/linux/ubuntu/gpg
+# The key file is only accepted with this checksum, so a swapped key on the
+# server never becomes trusted for apt.
+docker_repo_key_checksum: sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+docker_repo_suite: "{{ ansible_facts['distribution_release'] }}"
+
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# Existing users added to the docker group. The group is root-equivalent.
+docker_users: []
+
+# json-file log rotation per container.
+docker_log_max_size: 10m
+docker_log_max_file: 3
+
+# Merged over the log settings into /etc/docker/daemon.json.
+docker_daemon_options: {}

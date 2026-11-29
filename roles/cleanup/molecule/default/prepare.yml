@@ -24,3 +24,15 @@
         content: "{}\n"
         dest: /var/lib/netbird/default.json
         mode: "0600"
+
+    - name: Create a Tailscale client state directory
+      ansible.builtin.file:
+        path: /var/lib/tailscale
+        state: directory
+        mode: "0700"
+
+    - name: Put a machine state file in the Tailscale state directory
+      ansible.builtin.copy:
+        content: "{}"
+        dest: /var/lib/tailscale/tailscaled.state
+        mode: "0600"

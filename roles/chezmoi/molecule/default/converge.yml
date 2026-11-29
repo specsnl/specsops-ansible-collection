@@ -1,0 +1,11 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    dev_user_name: code
+    chezmoi_repo: file:///srv/dotfiles.git
+  tasks:
+    - name: Include chezmoi role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.chezmoi

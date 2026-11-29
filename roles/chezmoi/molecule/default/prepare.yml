@@ -1,0 +1,56 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # Stand-in for the dev_user role.
+    - name: Create the dev user
+      ansible.builtin.user:
+        name: code
+        uid: 2000
+        create_home: true
+        shell: /bin/bash
+
+    # As the herdr role does: the user's systemd manager runs without a login,
+    # so converge has to start the timer in it. Started any other way, logind
+    # stops a manager that has no session.
+    - name: Enable lingering for the dev user
+      ansible.builtin.command: loginctl enable-linger code
+      args:
+        creates: /var/lib/systemd/linger/code
+
+    - name: Wait for the dev user's systemd manager
+      ansible.builtin.wait_for:
+        path: /run/user/2000/systemd/private
+
+    - name: Install git
+      ansible.builtin.apt:
+        name: git
+        state: present
+        update_cache: true
+
+    - name: Create the fixture repository directory
+      ansible.builtin.file:
+        path: /srv/dotfiles.git
+        state: directory
+        owner: code
+        group: code
+        mode: "0755"
+
+    # Owned by the dev user: git refuses to serve a repository owned by another
+    # user. Committed as that user so verify can push to it the same way.
+    - name: Build the fixture dotfiles repository
+      ansible.builtin.shell: |
+        set -eu
+        git init --quiet --bare --initial-branch=main /srv/dotfiles.git
+        work=$(mktemp -d)
+        git -C "$work" init --quiet --initial-branch=main
+        printf 'applied by chezmoi\n' > "$work/dot_chezmoi-fixture"
+        git -C "$work" add .
+        git -C "$work" -c user.name=molecule -c user.email=molecule@example.com commit --quiet -m fixture
+        git -C "$work" push --quiet /srv/dotfiles.git main
+        rm -rf "$work"
+      args:
+        creates: /srv/dotfiles.git/HEAD
+      become_user: code
+      changed_when: true

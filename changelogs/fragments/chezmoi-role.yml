@@ -1,0 +1,15 @@
+---
+minor_changes:
+  - >-
+    chezmoi - new role that installs a pinned chezmoi release ``.deb`` (``chezmoi_version``,
+    checked against the release's checksums file) and ships a ``chezmoi-update`` systemd
+    user service and timer in ``/etc/systemd/user``. With ``chezmoi_repo`` set it runs
+    ``chezmoi init --apply`` as ``chezmoi_user`` (``dev_user_name``, else ``code``) on the
+    first run and enables the timer for that user, which runs ``chezmoi update`` on
+    ``chezmoi_update_interval`` (``hourly``). Without ``chezmoi_repo`` the user's home is
+    left untouched.
+
+trivial:
+  - >-
+    CI - ``chezmoi`` is wired into the Molecule matrices of ``pr.yml`` and ``main.yml`` and
+    into the Taskfile ``ROLES`` fan-out.

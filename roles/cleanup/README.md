@@ -26,18 +26,23 @@ anyway.
 ## Per-host state
 
 `cleanup_state_paths` are deleted outright. Every VM built from the image would otherwise
-share what they hold. The default is `/var/lib/netbird`, where the NetBird client keeps its
-WireGuard private key: two VMs with the same key show up as one peer. The
-`netbird_client` role already deletes it when it runs without a setup key; this is the
-second guard.
+share what they hold. The defaults are:
+
+- `/var/lib/netbird`, where the NetBird client keeps its WireGuard private key: two VMs
+  with the same key show up as one peer;
+- `/var/lib/tailscale`, where the Tailscale client keeps its machine key in
+  `tailscaled.state` and its log ID in `tailscaled.log.conf`.
+
+The `netbird_client` and `tailscale_client` roles already delete their directory when they
+run without a setup or auth key; this is the second guard.
 
 ## Variables
 
-| Variable                 | Default                                | Description                                   |
-|--------------------------|----------------------------------------|-----------------------------------------------|
-| `cleanup_paths`          | `[/tmp, /var/tmp, /var/lib/apt/lists]` | Directories to wipe                           |
-| `cleanup_skip_ephemeral` | `true`                                 | Leave mounts that never reach the image alone |
-| `cleanup_state_paths`    | `[/var/lib/netbird]`                   | Per-host state deleted outright               |
+| Variable                 | Default                                  | Description                                   |
+|--------------------------|------------------------------------------|-----------------------------------------------|
+| `cleanup_paths`          | `[/tmp, /var/tmp, /var/lib/apt/lists]`   | Directories to wipe                           |
+| `cleanup_skip_ephemeral` | `true`                                   | Leave mounts that never reach the image alone |
+| `cleanup_state_paths`    | `[/var/lib/netbird, /var/lib/tailscale]` | Per-host state deleted outright               |
 
 ## Example
 

@@ -1,0 +1,64 @@
+---
+argument_specs:
+  main:
+    short_description: Docker CE for dev hosts
+    description: >-
+      Adds the Docker apt repository with a key file pinned by checksum, installs
+      Docker CE, containerd, the buildx and compose plugins, writes
+      /etc/docker/daemon.json with json-file log rotation, enables the service and
+      adds existing users to the docker group. Starting the daemon is skipped in
+      containers.
+    options:
+      docker_repo_url:
+        type: str
+        default: https://download.docker.com/linux/ubuntu
+        description: URL of the Docker apt repository.
+      docker_repo_key_url:
+        type: str
+        default: https://download.docker.com/linux/ubuntu/gpg
+        description: URL of the Docker repository's signing key.
+      docker_repo_key_checksum:
+        type: str
+        default: sha256:1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+        description: >-
+          Checksum the downloaded key file must match, as <algorithm>:<hex>. A key file
+          that does not match is never written to /etc/apt/keyrings.
+      docker_repo_suite:
+        type: str
+        description: >-
+          Repository suite. Defaults to the host's release codename, e.g. resolute.
+          Set it to an older codename when Docker does not publish one for the
+          release yet.
+      docker_packages:
+        type: list
+        elements: str
+        default:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        description: Packages to install from the Docker repository.
+      docker_users:
+        type: list
+        elements: str
+        default: []
+        description: >-
+          Existing users to add to the docker group. The role fails when one does not
+          exist rather than creating it. Membership is root-equivalent and takes effect
+          at the user's next login.
+      docker_log_max_size:
+        type: str
+        default: 10m
+        description: max-size log option of the json-file log driver.
+      docker_log_max_file:
+        type: int
+        default: 3
+        description: max-file log option of the json-file log driver.
+      docker_daemon_options:
+        type: dict
+        default: {}
+        description: >-
+          Further daemon.json settings, merged recursively over the log settings.
+          A change to daemon.json restarts the daemon, which stops running containers
+          unless live-restore is set.

@@ -1,0 +1,22 @@
+---
+tailscale_client_enrol: "{{ tailscale_client_auth_key | default('') | length > 0 }}"
+
+tailscale_client_state_dir: /var/lib/tailscale
+tailscale_client_preferences_file: /etc/apt/preferences.d/tailscale
+tailscale_client_defaults_file: /etc/default/tailscaled
+
+# Bounds `tailscale up`, which otherwise blocks forever, e.g. waiting for a device
+# approval that never comes.
+tailscale_client_up_timeout: 2m
+
+# What `tailscale status --json` reports as BackendState for a client that is
+# logged in. Running up again would not help any of them.
+tailscale_client_up_states:
+  - Running
+  - Starting
+  - NeedsMachineAuth
+
+tailscale_client_firewall_comment: specsnl.specsops.tailscale_client
+# Matches this role's port rule in `ufw show added`. Group: the port.
+tailscale_client_firewall_port_regexp: >-
+  ^ufw allow (\d+)/udp comment '{{ tailscale_client_firewall_comment | regex_escape }}'$

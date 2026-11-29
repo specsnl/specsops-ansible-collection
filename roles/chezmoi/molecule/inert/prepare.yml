@@ -1,0 +1,12 @@
+---
+# Stand-in for the dev_user role.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Create the dev user
+      ansible.builtin.user:
+        name: code
+        uid: 2000
+        create_home: true
+        shell: /bin/bash

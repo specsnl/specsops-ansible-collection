@@ -1,0 +1,16 @@
+---
+minor_changes:
+  - >-
+    tailscale_client - new role that installs the Tailscale client from
+    ``pkgs.tailscale.com``, pinned at ``tailscale_client_version`` with an apt preference.
+    Without ``tailscale_client_auth_key`` the client is left inert for an image:
+    ``tailscaled`` is stopped and disabled and ``/var/lib/tailscale``, with the machine key
+    in ``tailscaled.state`` and the log ID, is deleted. With a key the node logs in once with
+    ``tailscale_client_hostname``, ``tailscale_client_tags`` and optional Tailscale SSH, and
+    Tailscale's own updater is turned off so the pin decides. ``tailscale_client_port``
+    (``41641``) is opened in ufw.
+
+trivial:
+  - >-
+    CI - ``tailscale_client`` is wired into the Molecule matrices of ``pr.yml`` and
+    ``main.yml`` and into the Taskfile ``ROLES`` fan-out.

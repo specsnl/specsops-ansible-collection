@@ -28,6 +28,9 @@ vars:
     - pocket_id
     - netbird_server
     - breakglass_user
+    - docker
+    - chezmoi
+    - tailscale_client
 
 silent: true
 

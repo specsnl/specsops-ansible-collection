@@ -56,6 +56,9 @@ jobs:
           - pocket_id
           - netbird_server
           - breakglass_user
+          - docker
+          - chezmoi
+          - tailscale_client
     steps:
       - uses: actions/checkout@v7
       - name: Install collection deps

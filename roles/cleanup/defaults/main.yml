@@ -8,6 +8,8 @@ cleanup_paths:
 cleanup_skip_ephemeral: true
 
 # Removed outright: per-host state that every VM built from the image would
-# otherwise share, such as the NetBird client's WireGuard key.
+# otherwise share, such as the NetBird client's WireGuard key and the Tailscale
+# client's machine key.
 cleanup_state_paths:
   - /var/lib/netbird
+  - /var/lib/tailscale

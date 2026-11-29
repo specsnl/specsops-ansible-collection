@@ -1,0 +1,13 @@
+---
+# Release assets use the Go/Debian arch spelling, Ansible reports the kernel's.
+# get_url matches the checksums file on the downloaded basename, so the asset
+# name has to be derived exactly.
+chezmoi_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+
+chezmoi_arch: "{{ chezmoi_arch_map[ansible_facts['architecture']] | default('') }}"
+chezmoi_deb: "chezmoi_{{ chezmoi_version }}_linux_{{ chezmoi_arch }}.deb"
+chezmoi_release_url: "{{ chezmoi_release_base_url }}/v{{ chezmoi_version }}"
+
+chezmoi_unit_dir: /etc/systemd/user

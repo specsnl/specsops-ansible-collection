@@ -1,0 +1,42 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Install ufw
+      ansible.builtin.apt:
+        name: ufw
+        state: present
+        update_cache: true
+
+    # On a VM the package's post-install script starts tailscaled, which writes
+    # these. The container's policy-rc.d blocks that start, so they are seeded.
+    - name: Create the Tailscale state directory
+      ansible.builtin.file:
+        path: /var/lib/tailscale
+        state: directory
+        mode: "0700"
+
+    - name: Seed the Tailscale state and log ID
+      ansible.builtin.copy:
+        content: "{}"
+        dest: "/var/lib/tailscale/{{ item }}"
+        mode: "0600"
+      loop:
+        - tailscaled.state
+        - tailscaled.log.conf
+
+    # Stand-in for what converge must clean up: a rule for a port since changed.
+    - name: Seed stale Tailscale port rule
+      community.general.ufw:
+        rule: allow
+        port: "41642"
+        proto: udp
+        comment: specsnl.specsops.tailscale_client
+
+    # And one this role does not own, which it must leave alone.
+    - name: Seed foreign port rule
+      community.general.ufw:
+        rule: allow
+        port: "41650"
+        proto: udp

@@ -1,0 +1,104 @@
+---
+# stat, not a fileglob lookup: lookups run on the controller, which is itself a
+# container here, and would mark every target — real VMs included — as one.
+- name: Stat container marker files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: tailscale_client_container_markers
+  loop:
+    - /.dockerenv
+    - /run/.containerenv
+  when: tailscale_client_in_container is not defined
+
+- name: Detect container environment
+  ansible.builtin.set_fact:
+    tailscale_client_in_container: >-
+      {{ (ansible_facts['virtualization_type'] | default('') in
+          ['docker', 'container', 'containerd', 'podman', 'lxc'])
+         or (tailscale_client_container_markers.results
+             | selectattr('stat.exists') | list | length > 0) }}
+  when: tailscale_client_in_container is not defined
+
+- name: Assert every advertised tag has the tag prefix
+  ansible.builtin.assert:
+    that: tailscale_client_tags | reject('match', '^tag:[A-Za-z][A-Za-z0-9-]*$') | list | length == 0
+    fail_msg: >-
+      tailscale_client_tags must look like tag:name, got
+      {{ tailscale_client_tags | reject('match', '^tag:[A-Za-z][A-Za-z0-9-]*$') | list }}.
+    quiet: true
+
+- name: Install python3-debian
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure /etc/apt/keyrings directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Add Tailscale repository
+  ansible.builtin.deb822_repository:
+    name: tailscale
+    types: deb
+    uris: "{{ tailscale_client_repo_url }}"
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: main
+    signed_by: "{{ tailscale_client_repo_key_url }}"
+    state: present
+    enabled: true
+
+# Above 1000, so apt also moves a newer client back to the pinned version.
+- name: Pin the Tailscale client version
+  ansible.builtin.copy:
+    content: |
+      Package: tailscale
+      Pin: version {{ tailscale_client_version }}
+      Pin-Priority: 1001
+    dest: "{{ tailscale_client_preferences_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the Tailscale client
+  ansible.builtin.apt:
+    name: "tailscale={{ tailscale_client_version }}"
+    state: present
+    update_cache: true
+    allow_downgrade: true
+
+- name: Set the tailscaled port
+  ansible.builtin.lineinfile:
+    path: "{{ tailscale_client_defaults_file }}"
+    regexp: "^PORT="
+    line: PORT="{{ tailscale_client_port }}"
+  notify: tailscaled config changed
+
+# The package's post-install script starts tailscaled, which writes a machine key
+# to tailscaled.state and a log ID next to it. Every VM cloned from an image that
+# kept them would claim one identity.
+- name: Stop and disable the unenrolled Tailscale client
+  ansible.builtin.systemd_service:
+    name: tailscaled
+    state: stopped
+    enabled: false
+  when: not (tailscale_client_enrol | bool)
+
+- name: Delete the unenrolled Tailscale client's state
+  ansible.builtin.file:
+    path: "{{ tailscale_client_state_dir }}"
+    state: absent
+  when: not (tailscale_client_enrol | bool)
+
+- name: Enrol the Tailscale client
+  ansible.builtin.include_tasks: enrol.yml
+  when: tailscale_client_enrol | bool
+
+- name: Manage Tailscale firewall rules
+  ansible.builtin.include_tasks: firewall.yml
+  when: not (tailscale_client_in_container | bool)

@@ -1,0 +1,67 @@
+---
+- name: Assert the architecture maps to a release artifact
+  ansible.builtin.assert:
+    that: chezmoi_arch | length > 0
+    fail_msg: >-
+      No chezmoi package is published for {{ ansible_facts['architecture'] }} —
+      this role installs the amd64 and arm64 .deb.
+    quiet: true
+
+# The release's checksums file is the only supply-chain check: apt has none for
+# a local .deb.
+- name: Download the chezmoi package
+  ansible.builtin.get_url:
+    url: "{{ chezmoi_release_url }}/{{ chezmoi_deb }}"
+    dest: "/tmp/{{ chezmoi_deb }}"
+    checksum: "sha256:{{ chezmoi_release_url }}/chezmoi_{{ chezmoi_version }}_checksums.txt"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the chezmoi package
+  ansible.builtin.apt:
+    deb: "/tmp/{{ chezmoi_deb }}"
+
+- name: Check the update interval against systemd
+  ansible.builtin.command:
+    cmd: systemd-analyze calendar "{{ chezmoi_update_interval }}"
+  register: chezmoi_calendar
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+# A bad OnCalendar yields a timer that never fires, without an error.
+- name: Assert the update interval is a calendar expression
+  ansible.builtin.assert:
+    that: chezmoi_calendar.rc == 0
+    fail_msg: >-
+      chezmoi_update_interval ({{ chezmoi_update_interval }}) is not a systemd
+      OnCalendar expression. Timespans such as "1h" are not accepted there —
+      every hour is "hourly".
+    quiet: true
+
+- name: Ensure the systemd user unit directory exists
+  ansible.builtin.file:
+    path: "{{ chezmoi_unit_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Shipped for every user but enabled for none, so a user who runs chezmoi init
+# by hand can still turn the timer on with systemctl --user enable.
+- name: Install the chezmoi-update user units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ chezmoi_unit_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - chezmoi-update.service
+    - chezmoi-update.timer
+  register: chezmoi_units
+
+- name: Apply the dotfiles repository
+  ansible.builtin.include_tasks: apply.yml
+  when: chezmoi_repo | length > 0
