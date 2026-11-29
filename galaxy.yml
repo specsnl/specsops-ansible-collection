@@ -11,7 +11,7 @@ description: >-
   PostgreSQL and a per-app PostgreSQL role and database, Podman, Docker CE, Caddy, the
   specsdeployd deploy receiver, ansible-pull, a cloud-init default login user
   for images, block storage volumes mounted by label, a WireGuard admin hub,
-  UpCloud floating IPs held through netplan, the NetBird client, Pocket ID and
+  UpCloud floating IPs held through netplan, the NetBird and Tailscale clients, Pocket ID and
   the NetBird server and dashboard as Podman Quadlets behind Caddy, chezmoi applying a dotfiles repo for the dev user, and a
   console-only break-glass user.
 license:
