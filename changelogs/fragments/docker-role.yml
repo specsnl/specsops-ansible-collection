@@ -1,0 +1,16 @@
+---
+minor_changes:
+  - >-
+    docker - new role that installs Docker CE, containerd and the buildx and compose
+    plugins from ``download.docker.com`` for dev hosts whose projects bring their
+    toolchains as containers. The signing key is only accepted when it matches
+    ``docker_repo_key_checksum``, and the repository is signed by that key file alone.
+    ``/etc/docker/daemon.json`` sets json-file log rotation (``docker_log_max_size``,
+    ``docker_log_max_file``), with ``docker_daemon_options`` merged over it, and
+    ``docker_users`` adds existing users to the ``docker`` group. Molecule runs the
+    ``podman`` role first to check that both runtimes install side by side.
+
+trivial:
+  - >-
+    CI - ``docker`` is wired into the Molecule matrices of ``pr.yml`` and ``main.yml``
+    and into the Taskfile ``ROLES`` fan-out.
