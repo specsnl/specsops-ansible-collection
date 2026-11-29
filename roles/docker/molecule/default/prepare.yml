@@ -1,0 +1,14 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    # Herdr hosts run both; Docker's containerd.io must not push Podman out.
+    - name: Include podman role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.podman
+
+    - name: Create a docker user
+      ansible.builtin.user:
+        name: code
+        shell: /bin/bash

@@ -1,0 +1,137 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Gather package facts
+      ansible.builtin.package_facts:
+        manager: apt
+
+    - name: Assert Docker is installed next to Podman
+      ansible.builtin.assert:
+        that:
+          - "'docker-ce' in ansible_facts.packages"
+          - "'docker-compose-plugin' in ansible_facts.packages"
+          - "'podman' in ansible_facts.packages"
+        fail_msg: "docker-ce, docker-compose-plugin or podman is missing"
+
+    - name: Read the Docker sources file
+      ansible.builtin.slurp:
+        src: /etc/apt/sources.list.d/docker.sources
+      register: docker_sources
+
+    - name: Assert the repository uses the release suite and the pinned key
+      ansible.builtin.assert:
+        that:
+          - >-
+            docker_sources.content | b64decode
+            is search('(?m)^Suites: resolute$')
+          - >-
+            docker_sources.content | b64decode
+            is search('(?m)^Signed-By: /etc/apt/keyrings/docker\.asc$')
+        fail_msg: "{{ docker_sources.content | b64decode }}"
+
+    - name: Check whether docker.service is enabled
+      ansible.builtin.command: systemctl is-enabled docker
+      register: docker_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether docker.service is active
+      ansible.builtin.command: systemctl is-active docker
+      register: docker_active
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the daemon is enabled and running
+      ansible.builtin.assert:
+        that:
+          - docker_enabled.stdout == 'enabled'
+          - docker_active.stdout == 'active'
+        fail_msg: >-
+          docker.service is {{ docker_enabled.stdout }} and {{ docker_active.stdout }},
+          expected enabled and active
+
+    - name: Read the daemon's logging configuration
+      ansible.builtin.command:
+        argv: [docker, info, --format, "{{ '{{' }} json .LoggingDriver {{ '}}' }}"]
+      register: docker_logging_driver
+      changed_when: false
+
+    - name: Read daemon.json
+      ansible.builtin.slurp:
+        src: /etc/docker/daemon.json
+      register: docker_daemon_json
+
+    - name: Assert the daemon logs to rotated json files
+      ansible.builtin.assert:
+        that:
+          - docker_logging_driver.stdout | from_json == 'json-file'
+          - >-
+            (docker_daemon_json.content | b64decode | from_json)['log-opts']
+            == {'max-size': '10m', 'max-file': '3'}
+        fail_msg: >-
+          logging driver {{ docker_logging_driver.stdout }},
+          daemon.json {{ docker_daemon_json.content | b64decode }}
+
+    - name: Run docker compose version as the docker user
+      ansible.builtin.command:
+        argv: [docker, compose, version]
+      become_user: code
+      register: docker_compose_version
+      changed_when: false
+
+    - name: Assert the compose plugin answers
+      ansible.builtin.assert:
+        that: docker_compose_version.stdout is search('^Docker Compose version v[0-9]+\.')
+        fail_msg: "unexpected output: {{ docker_compose_version.stdout }}"
+
+    - name: Read the docker user's groups
+      ansible.builtin.command:
+        argv: [id, -nG, code]
+      register: docker_user_groups
+      changed_when: false
+
+    - name: Assert the user is in the docker group
+      ansible.builtin.assert:
+        that: "'docker' in docker_user_groups.stdout.split()"
+        fail_msg: "code is in {{ docker_user_groups.stdout }}"
+
+    # A fresh login shell carries the new group, so the socket is reachable
+    # without sudo.
+    - name: Reach the daemon as the docker user
+      ansible.builtin.command:
+        argv: [su, --login, code, --command, "docker version --format '{{ '{{' }} .Server.Version {{ '}}' }}'"]
+      register: docker_user_server_version
+      changed_when: false
+
+    - name: Assert the docker user reached the daemon
+      ansible.builtin.assert:
+        that: docker_user_server_version.stdout | length > 0
+        fail_msg: "no server version: {{ docker_user_server_version }}"
+
+    # The check below runs the role again, so it runs last.
+    - name: Include docker role with a user that does not exist
+      block:
+        - name: Include docker role
+          ansible.builtin.include_role:
+            name: specsnl.specsops.docker
+          vars:
+            docker_in_container: false
+            docker_users:
+              - nosuchuser
+        - name: Fail because the role did not
+          ansible.builtin.fail:
+            msg: The role accepted a docker user that does not exist
+      rescue:
+        - name: Assert the role failed on the user lookup
+          ansible.builtin.assert:
+            that: ansible_failed_task.name is search('Look up the docker users')
+            fail_msg: "Unexpected failure in {{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default('') }}"
+
+        - name: Assert the role did not create the user
+          ansible.builtin.getent:
+            database: passwd
+            key: nosuchuser
+          register: docker_missing_user
+          failed_when: docker_missing_user is succeeded

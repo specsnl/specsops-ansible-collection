@@ -1,0 +1,9 @@
+---
+docker_repo_key_file: /etc/apt/keyrings/docker.asc
+docker_daemon_config_file: /etc/docker/daemon.json
+
+docker_daemon_base_config:
+  log-driver: json-file
+  log-opts:
+    max-size: "{{ docker_log_max_size | string }}"
+    max-file: "{{ docker_log_max_file | string }}"
