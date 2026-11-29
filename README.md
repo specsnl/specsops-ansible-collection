@@ -33,6 +33,7 @@ Ubuntu 26.04 (Resolute) hosts at Specs.
 | `specsnl.specsops.tailscale_client`    | Tailscale client: pinned install, enrolment with auth key   | [roles/tailscale_client](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/tailscale_client/README.md)       |
 | `specsnl.specsops.dev_user`            | the `code` dev user on a thin host: Task, mise, forwarding  | [roles/dev_user](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/dev_user/README.md)                       |
 | `specsnl.specsops.herdr`               | pinned herdr and hc; terminals that survive logout          | [roles/herdr](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/herdr/README.md)                             |
+| `specsnl.specsops.autostop`            | herdr-autostop: power off after N idle hours                | [roles/autostop](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/autostop/README.md)                       |
 
 Every role documents its variables in its own README; [docs/README.md](https://github.com/specsnl/specsops-ansible-collection/blob/main/docs/README.md)
 carries the condensed index and the notes on container safety.
