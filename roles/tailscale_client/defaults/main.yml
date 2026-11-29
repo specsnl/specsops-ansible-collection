@@ -1,0 +1,26 @@
+---
+# tailscale_client_version (e.g. 1.104.7) has no default. It is pinned with an apt
+# preference, so neither apt nor Tailscale's own updater moves the client.
+
+tailscale_client_repo_url: https://pkgs.tailscale.com/stable/ubuntu
+tailscale_client_repo_key_url: "{{ tailscale_client_repo_url }}/{{ ansible_facts['distribution_release'] }}.gpg"
+
+# tailscale_client_auth_key has no default. Without one the role only installs the
+# client, as for an image.
+
+# A single DNS label: Tailscale rejects a dotted FQDN.
+tailscale_client_hostname: "{{ inventory_hostname_short }}"
+
+# Each tag starts with tag:, e.g. [tag:herdr]. The auth key must be allowed to use them.
+tailscale_client_tags: []
+
+# Runs Tailscale SSH, so the tailnet policy decides who logs in over the tailnet.
+tailscale_client_ssh: false
+
+# Appended to tailscale up, e.g. [--accept-dns=false].
+tailscale_client_up_extra_args: []
+
+tailscale_client_port: 41641
+
+# Opens tailscale_client_port/udp in ufw.
+tailscale_client_manage_firewall: true

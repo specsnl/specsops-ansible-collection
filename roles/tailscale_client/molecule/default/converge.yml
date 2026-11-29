@@ -1,0 +1,18 @@
+---
+# Enrolment needs a tailnet, so only the install-only path is converged.
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    tailscale_client_version: 1.104.7
+  tasks:
+    - name: Include tailscale_client role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.tailscale_client
+
+    # The role skips the firewall in containers, and ufw show added works
+    # without enabling ufw, so the firewall tasks are run on their own as on a VM.
+    - name: Include tailscale_client firewall tasks
+      ansible.builtin.include_role:
+        name: specsnl.specsops.tailscale_client
+        tasks_from: firewall

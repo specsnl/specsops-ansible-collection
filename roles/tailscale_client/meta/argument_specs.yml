@@ -1,0 +1,68 @@
+---
+argument_specs:
+  main:
+    short_description: Tailscale client
+    description: >-
+      Adds the Tailscale apt repository and installs the tailscale package at a pinned
+      version. With an auth key it enables tailscaled and logs the node in; without one
+      it leaves tailscaled stopped and disabled and deletes its state, as for an image.
+      Optionally opens the client's UDP port in ufw.
+    options:
+      tailscale_client_version:
+        type: str
+        required: true
+        description: >-
+          Package version to install, e.g. 1.104.7. Pinned with an apt preference, and
+          Tailscale's own updater is turned off on an enrolled node, so only a change
+          here moves the client.
+      tailscale_client_repo_url:
+        type: str
+        default: https://pkgs.tailscale.com/stable/ubuntu
+        description: >-
+          The Tailscale apt repository. Its suite is the host's release codename.
+      tailscale_client_repo_key_url:
+        type: str
+        description: >-
+          URL of the repository's signing key. Defaults to the armored key for the
+          host's release under tailscale_client_repo_url.
+      tailscale_client_auth_key:
+        type: str
+        no_log: true
+        description: >-
+          Auth key the node logs in with. Unset, the role only installs the client,
+          leaves tailscaled stopped and disabled, and deletes /var/lib/tailscale, so an
+          image carries no machine key or log ID.
+      tailscale_client_hostname:
+        type: str
+        description: >-
+          The node's name in the tailnet, and so its MagicDNS name. A single DNS label.
+          Defaults to inventory_hostname_short.
+      tailscale_client_tags:
+        type: list
+        elements: str
+        default: []
+        description: >-
+          Tags the node advertises, each of the form tag:name. The auth key must be
+          allowed to apply them.
+      tailscale_client_ssh:
+        type: bool
+        default: false
+        description: Runs Tailscale SSH, so the tailnet policy decides who logs in over the tailnet.
+      tailscale_client_up_extra_args:
+        type: list
+        elements: str
+        default: []
+        description: Extra arguments for tailscale up, e.g. --accept-dns=false.
+      tailscale_client_port:
+        type: int
+        default: 41641
+        description: >-
+          UDP port tailscaled listens on, written to /etc/default/tailscaled. A change
+          restarts an enrolled client.
+      tailscale_client_manage_firewall:
+        type: bool
+        default: true
+        description: >-
+          When true, opens tailscale_client_port/udp in ufw. A rule this role added for
+          an old port is removed. Skipped in containers, and when ufw is not installed,
+          which logs a warning instead of failing.

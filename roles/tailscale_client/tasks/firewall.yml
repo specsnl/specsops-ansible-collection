@@ -1,0 +1,67 @@
+---
+# This role does not depend on the firewall role, so ufw may simply not be here.
+- name: Check whether ufw is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: tailscale_client_ufw
+  when: tailscale_client_manage_firewall | bool
+
+- name: Warn that the Tailscale port was left closed
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: ufw is not installed, so {{ tailscale_client_port }}/udp was not
+      opened and Tailscale peers fall back to DERP relays. Run the
+      specsnl.specsops.firewall role first, or set tailscale_client_manage_firewall to
+      false and manage the rule yourself.
+  when:
+    - tailscale_client_manage_firewall | bool
+    - not tailscale_client_ufw.stat.exists
+
+# A changed port would otherwise leave its rule active. Only rules carrying this
+# role's comment are considered, so rules added by hand or by the firewall role
+# are left alone.
+- name: Read the added ufw rules
+  ansible.builtin.command: ufw show added
+  register: tailscale_client_ufw_added
+  changed_when: false
+  check_mode: false
+  when:
+    - tailscale_client_manage_firewall | bool
+    - tailscale_client_ufw.stat.exists
+
+- name: Find stale Tailscale port rules
+  ansible.builtin.set_fact:
+    tailscale_client_firewall_stale_ports: >-
+      {%- set stale = [] -%}
+      {%- for line in tailscale_client_ufw_added.stdout_lines -%}
+      {%-   set match = line | regex_search(tailscale_client_firewall_port_regexp, '\\1') -%}
+      {%-   if match and match[0] != tailscale_client_port | string -%}
+      {%-     set _ = stale.append(match[0]) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ stale }}
+  when:
+    - tailscale_client_manage_firewall | bool
+    - tailscale_client_ufw.stat.exists
+
+- name: Remove Tailscale port rules for an old port
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: udp
+    delete: true
+  loop: "{{ tailscale_client_firewall_stale_ports }}"
+  when:
+    - tailscale_client_manage_firewall | bool
+    - tailscale_client_ufw.stat.exists
+
+# Only the port: traffic on tailscale0 is left to tailscaled and the tailnet policy.
+- name: Allow the Tailscale port through the firewall
+  community.general.ufw:
+    rule: allow
+    port: "{{ tailscale_client_port | string }}"
+    proto: udp
+    comment: "{{ tailscale_client_firewall_comment }}"
+  when:
+    - tailscale_client_manage_firewall | bool
+    - tailscale_client_ufw.stat.exists
