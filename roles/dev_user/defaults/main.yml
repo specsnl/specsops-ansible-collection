@@ -1,0 +1,51 @@
+---
+dev_user_name: code
+# Fixed so a home volume kept across rebuilds stays owned by the same user.
+dev_user_uid: 2000
+dev_user_gid: 2000
+dev_user_shell: /usr/bin/zsh
+
+# Supplementary groups. They must already exist: docker comes from the docker
+# role, which runs first.
+dev_user_groups:
+  - docker
+
+dev_user_sudo_nopasswd: true
+
+# Set at runtime, not in an image. Empty leaves authorized_keys untouched.
+dev_user_ssh_keys: []
+dev_user_ssh_keys_exclusive: true
+
+# Host basics only: project toolchains come from containers, user tools from
+# chezmoi and mise.
+dev_user_packages:
+  - zsh
+  - sudo
+  - git
+  - mosh
+  - tmux
+  - curl
+  - unzip
+  - ca-certificates
+
+dev_user_task_version: "3.54.0"
+dev_user_task_checksums:
+  x86_64: sha256:fd2ca4e80422699cb8a85888fbca612bbcf3c62f946c1b4bb1ca9fbe9edb1c44
+  aarch64: sha256:126194e3c718cd2cce169b2ce886d493764773727d3102ddde59ccf1d1378849
+dev_user_task_release_base_url: https://github.com/go-task/task/releases/download
+
+dev_user_mise_version: "2026.11.15"
+dev_user_mise_checksums:
+  x86_64: sha256:e73c31d180fce11e0852f354f112b1b0d7412f666d725fe3fbb39d1dfb147676
+  aarch64: sha256:db26d03190c2b49d6f625f95dce2ce637f534fb50b4aff2ad8432cce6ae3d411
+dev_user_mise_release_base_url: https://github.com/jdx/mise/releases/download
+
+# For the VS Code and Zed file watchers.
+dev_user_sysctl_file: /etc/sysctl.d/60-dev-user.conf
+dev_user_sysctl:
+  fs.inotify.max_user_watches: "524288"
+  fs.inotify.max_user_instances: "1024"
+
+# sshd keeps the first value it reads, so this must sort before the hardening
+# role's 00-hardening.conf; the role asserts that it does.
+dev_user_sshd_dropin_path: /etc/ssh/sshd_config.d/00-dev-user.conf

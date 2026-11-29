@@ -1,0 +1,117 @@
+---
+argument_specs:
+  main:
+    short_description: The interactive dev user on a thin dev host
+    description: >-
+      Creates the dev user with a fixed UID and GID, zsh, passwordless sudo and its
+      supplementary groups (docker by default), authorises its SSH keys, installs the
+      host basics, Task as a pinned release .deb and the bare mise binary, both
+      checked against pinned checksums, raises the inotify limits and keeps
+      AllowTcpForwarding on in an sshd drop-in that sorts before the hardening
+      role's. No project runtimes are installed. The role fails before changing
+      anything when one of the groups does not exist.
+    options:
+      dev_user_name:
+        type: str
+        default: code
+        description: Name of the user and of its primary group.
+      dev_user_uid:
+        type: int
+        default: 2000
+        description: >-
+          UID of the user. Fixed so a home volume kept across rebuilds stays owned
+          correctly.
+      dev_user_gid:
+        type: int
+        default: 2000
+        description: GID of the user's primary group.
+      dev_user_shell:
+        type: str
+        default: /usr/bin/zsh
+        description: Login shell. zsh is installed through dev_user_packages.
+      dev_user_groups:
+        type: list
+        elements: str
+        default:
+          - docker
+        description: >-
+          Supplementary groups, appended to. Each must already exist: the role fails
+          before changing anything when one does not, rather than creating it. Run the
+          docker role first for docker. docker membership is root-equivalent.
+      dev_user_sudo_nopasswd:
+        type: bool
+        default: true
+        description: >-
+          Writes a validated /etc/sudoers.d/dev-user granting the user passwordless
+          sudo. False removes that file.
+      dev_user_ssh_keys:
+        type: list
+        elements: str
+        default: []
+        description: >-
+          Public keys for ~/.ssh/authorized_keys, set at runtime. Empty leaves the file
+          untouched, as for an image.
+      dev_user_ssh_keys_exclusive:
+        type: bool
+        default: true
+        description: >-
+          With keys given, remove every other key from authorized_keys, so a revoked
+          key goes on the next run.
+      dev_user_packages:
+        type: list
+        elements: str
+        default:
+          - zsh
+          - sudo
+          - git
+          - mosh
+          - tmux
+          - curl
+          - unzip
+          - ca-certificates
+        description: Host packages. Project runtimes do not belong here.
+      dev_user_task_version:
+        type: str
+        default: "3.54.0"
+        description: Task release to install, without the leading v.
+      dev_user_task_checksums:
+        type: dict
+        description: >-
+          Checksum of the Task .deb per architecture (x86_64, aarch64), as
+          sha256:<hex>. Change it together with dev_user_task_version.
+      dev_user_task_release_base_url:
+        type: str
+        default: https://github.com/go-task/task/releases/download
+        description: Override for a mirror of the Task GitHub releases.
+      dev_user_mise_version:
+        type: str
+        default: "2026.11.15"
+        description: mise release to install, without the leading v.
+      dev_user_mise_checksums:
+        type: dict
+        description: >-
+          Checksum of the mise binary per architecture (x86_64, aarch64), as
+          sha256:<hex>. Change it together with dev_user_mise_version.
+      dev_user_mise_release_base_url:
+        type: str
+        default: https://github.com/jdx/mise/releases/download
+        description: Override for a mirror of the mise GitHub releases.
+      dev_user_sysctl_file:
+        type: str
+        default: /etc/sysctl.d/60-dev-user.conf
+        description: sysctl drop-in for the inotify limits.
+      dev_user_sysctl:
+        type: dict
+        default:
+          fs.inotify.max_user_watches: "524288"
+          fs.inotify.max_user_instances: "1024"
+        description: >-
+          sysctl settings written to dev_user_sysctl_file. Applied live except in
+          containers.
+      dev_user_sshd_dropin_path:
+        type: str
+        default: /etc/ssh/sshd_config.d/00-dev-user.conf
+        description: >-
+          sshd drop-in setting AllowTcpForwarding yes. sshd keeps the first value it
+          reads, so its name must sort before the hardening role's drop-in; the role
+          asserts that.

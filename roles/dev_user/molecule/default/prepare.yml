@@ -1,0 +1,21 @@
+---
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Include hardening role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.hardening
+
+    # A hardening drop-in that closes forwarding: the dev user's drop-in has to
+    # win against it, as sshd keeps the first value it reads.
+    - name: Turn TCP forwarding off in the hardening drop-in
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-hardening.conf
+        line: AllowTcpForwarding no
+
+    # Stand-in for the docker role.
+    - name: Create the docker group
+      ansible.builtin.group:
+        name: docker
+        system: true

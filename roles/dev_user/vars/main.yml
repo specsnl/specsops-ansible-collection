@@ -1,0 +1,18 @@
+---
+# Release assets use their own arch spelling, Ansible reports the kernel's.
+dev_user_task_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+dev_user_mise_arch_map:
+  x86_64: x64
+  aarch64: arm64
+
+dev_user_arch: "{{ ansible_facts['architecture'] }}"
+dev_user_task_deb: "task_{{ dev_user_task_version }}_linux_{{ dev_user_task_arch_map[dev_user_arch] | default('') }}.deb"
+dev_user_task_url: "{{ dev_user_task_release_base_url }}/v{{ dev_user_task_version }}/{{ dev_user_task_deb }}"
+dev_user_mise_asset: "mise-v{{ dev_user_mise_version }}-linux-{{ dev_user_mise_arch_map[dev_user_arch] | default('') }}"
+dev_user_mise_url: "{{ dev_user_mise_release_base_url }}/v{{ dev_user_mise_version }}/{{ dev_user_mise_asset }}"
+
+dev_user_mise_path: /usr/local/bin/mise
+dev_user_sudoers_file: /etc/sudoers.d/dev-user
+dev_user_hardening_dropin_default: /etc/ssh/sshd_config.d/00-hardening.conf
