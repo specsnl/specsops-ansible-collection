@@ -57,6 +57,7 @@ jobs:
           - netbird_server
           - breakglass_user
           - docker
+          - chezmoi
     steps:
       - uses: actions/checkout@v7
       - name: Install collection deps
