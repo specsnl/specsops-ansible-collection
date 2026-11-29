@@ -1,0 +1,19 @@
+---
+minor_changes:
+  - >-
+    dev_user - new role for the one interactive user of a thin dev host: ``code`` with a
+    fixed UID and GID of ``2000`` (``dev_user_uid``, ``dev_user_gid``), so a kept home
+    volume stays owned correctly, zsh, passwordless sudo through a validated
+    ``/etc/sudoers.d/dev-user``, and the ``docker`` group. Groups in ``dev_user_groups``
+    must already exist; the role fails before changing anything when one does not.
+    ``dev_user_ssh_keys`` is set at runtime. It installs the host basics, Task as a pinned
+    release ``.deb`` and the bare mise binary, both checked against per-architecture
+    checksums pinned in the defaults, raises the inotify limits in
+    ``/etc/sysctl.d/60-dev-user.conf`` and sets ``AllowTcpForwarding yes`` in
+    ``/etc/ssh/sshd_config.d/00-dev-user.conf``, which sorts before the hardening role's
+    drop-in. No project runtimes are installed.
+
+trivial:
+  - >-
+    CI - ``dev_user`` is wired into the Molecule matrices of ``pr.yml`` and ``main.yml`` and
+    into the Taskfile ``ROLES`` fan-out.
