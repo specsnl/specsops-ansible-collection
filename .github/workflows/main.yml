@@ -60,6 +60,7 @@ jobs:
           - chezmoi
           - tailscale_client
           - dev_user
+          - herdr
     steps:
       - uses: actions/checkout@v7
       - name: Install collection deps
