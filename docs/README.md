@@ -27,6 +27,7 @@
 | chezmoi             | `specsnl.specsops.chezmoi`             | pinned release `.deb`, `chezmoi-update` user service/timer in `/etc/systemd/user`; with `chezmoi_repo`, `chezmoi init --apply` as the dev user and the timer enabled for them       |
 | tailscale_client    | `specsnl.specsops.tailscale_client`    | `pkgs.tailscale.com` repo, `tailscale` pinned by apt preference, `tailscale up` with an auth key and own updater off, else service off and `/var/lib/tailscale` deleted; ufw port   |
 | dev_user            | `specsnl.specsops.dev_user`            | `code` user, UID/GID `2000`, zsh, NOPASSWD sudo, existing `docker` group; Task `.deb` and bare mise pinned by sha256, inotify sysctls, `AllowTcpForwarding yes` drop-in             |
+| herdr               | `specsnl.specsops.herdr`               | pinned `herdr` binary and herdr-core tarball by sha256, `/usr/local/bin/{herdr,herdr-core,hc}`, `loginctl enable-linger` for the dev user, `[update] version_check = false`         |
 
 Each role's own README documents its variables in full.
 
