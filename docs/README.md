@@ -24,6 +24,7 @@
 | netbird_server      | `specsnl.specsops.netbird_server`      | `netbird-server` and `netbird-dashboard` Quadlets on `127.0.0.1`, `0600` `config.yaml` with embedded IdP and proxy trust, data dir on a mount, Caddy site, ufw STUN                 |
 | breakglass_user     | `specsnl.specsops.breakglass_user`     | `breakglass` user in `sudo` with a `$6$` password hash, `authorized_keys` removed, `DenyUsers` sshd drop-in, so the password works on the console only                              |
 | docker              | `specsnl.specsops.docker`              | download.docker.com repo with the key pinned by sha256, Docker CE, containerd, buildx + compose plugins, json-file log rotation in `daemon.json`, existing users in `docker`        |
+| chezmoi             | `specsnl.specsops.chezmoi`             | pinned release `.deb`, `chezmoi-update` user service/timer in `/etc/systemd/user`; with `chezmoi_repo`, `chezmoi init --apply` as the dev user and the timer enabled for them       |
 
 Each role's own README documents its variables in full.
 

@@ -29,6 +29,7 @@ Ubuntu 26.04 (Resolute) hosts at Specs.
 | `specsnl.specsops.netbird_server`      | NetBird server and dashboard as Quadlets behind Caddy       | [roles/netbird_server](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/netbird_server/README.md)           |
 | `specsnl.specsops.breakglass_user`     | console-only sudo user with a password, denied over SSH     | [roles/breakglass_user](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/breakglass_user/README.md)         |
 | `specsnl.specsops.docker`              | Docker CE + compose plugin, pinned repo key, log rotation   | [roles/docker](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/docker/README.md)                           |
+| `specsnl.specsops.chezmoi`             | pinned chezmoi; applies a dotfiles repo for the dev user    | [roles/chezmoi](https://github.com/specsnl/specsops-ansible-collection/blob/main/roles/chezmoi/README.md)                         |
 
 Every role documents its variables in its own README; [docs/README.md](https://github.com/specsnl/specsops-ansible-collection/blob/main/docs/README.md)
 carries the condensed index and the notes on container safety.
