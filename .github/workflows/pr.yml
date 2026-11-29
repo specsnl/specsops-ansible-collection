@@ -42,6 +42,7 @@ jobs:
       docker: ${{ steps.filter.outputs.docker }}
       chezmoi: ${{ steps.filter.outputs.chezmoi }}
       tailscale_client: ${{ steps.filter.outputs.tailscale_client }}
+      dev_user: ${{ steps.filter.outputs.dev_user }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -103,6 +104,8 @@ jobs:
               - "roles/chezmoi/**"
             tailscale_client:
               - "roles/tailscale_client/**"
+            dev_user:
+              - "roles/dev_user/**"
 
   lint:
     name: Lint
@@ -176,6 +179,8 @@ jobs:
             run: ${{ needs.changes.outputs.chezmoi }}
           - role: tailscale_client
             run: ${{ needs.changes.outputs.tailscale_client }}
+          - role: dev_user
+            run: ${{ needs.changes.outputs.dev_user }}
     steps:
       - uses: actions/checkout@v7
         if: ${{ matrix.run == 'true' }}

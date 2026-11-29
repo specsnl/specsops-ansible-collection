@@ -59,6 +59,7 @@ jobs:
           - docker
           - chezmoi
           - tailscale_client
+          - dev_user
     steps:
       - uses: actions/checkout@v7
       - name: Install collection deps
