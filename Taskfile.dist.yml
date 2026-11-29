@@ -33,6 +33,7 @@ vars:
     - tailscale_client
     - dev_user
     - herdr
+    - autostop
 
 silent: true
 
