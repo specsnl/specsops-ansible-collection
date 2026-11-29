@@ -8,7 +8,7 @@ authors:
 description: >-
   Ansible roles for provisioning and hardening Specs Ubuntu 26.04 hosts:
   base system, hardening, firewall, unattended upgrades, swap, log rotation,
-  PostgreSQL and a per-app PostgreSQL role and database, Podman, Caddy, the
+  PostgreSQL and a per-app PostgreSQL role and database, Podman, Docker CE, Caddy, the
   specsdeployd deploy receiver, ansible-pull, a cloud-init default login user
   for images, block storage volumes mounted by label, a WireGuard admin hub,
   UpCloud floating IPs held through netplan, the NetBird client, Pocket ID and
