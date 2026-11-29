@@ -1,0 +1,47 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the chezmoi version
+      ansible.builtin.command: /usr/bin/chezmoi --version
+      register: chezmoi_version_out
+      changed_when: false
+
+    - name: Assert the pinned chezmoi is installed
+      ansible.builtin.assert:
+        that: "'v2.74.2' in chezmoi_version_out.stdout"
+        fail_msg: "unexpected chezmoi version: {{ chezmoi_version_out.stdout }}"
+
+    - name: Stat the user units
+      ansible.builtin.stat:
+        path: "/etc/systemd/user/{{ item }}"
+      register: chezmoi_units
+      loop:
+        - chezmoi-update.service
+        - chezmoi-update.timer
+
+    - name: Assert the user units ship
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "{{ item.item }} was not installed"
+      loop: "{{ chezmoi_units.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat what a repository would have created
+      ansible.builtin.stat:
+        path: "/home/code/{{ item }}"
+      register: chezmoi_user_state
+      loop:
+        - .local/share/chezmoi
+        - .config/chezmoi
+        - .config/systemd/user/timers.target.wants/chezmoi-update.timer
+
+    - name: Assert the user was left untouched
+      ansible.builtin.assert:
+        that: not item.stat.exists
+        fail_msg: "/home/code/{{ item.item }} exists without chezmoi_repo"
+      loop: "{{ chezmoi_user_state.results }}"
+      loop_control:
+        label: "{{ item.item }}"

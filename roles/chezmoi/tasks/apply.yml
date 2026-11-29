@@ -1,0 +1,87 @@
+---
+- name: Look up the chezmoi user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ chezmoi_user }}"
+    fail_key: false
+
+- name: Assert the chezmoi user exists
+  ansible.builtin.assert:
+    that: ansible_facts['getent_passwd'][chezmoi_user] is not none
+    fail_msg: >-
+      chezmoi_user ({{ chezmoi_user }}) does not exist. Run the dev_user role
+      first, or point chezmoi_user at an existing user.
+    quiet: true
+
+- name: Read the chezmoi user's UID and home
+  ansible.builtin.set_fact:
+    chezmoi_user_uid: "{{ ansible_facts['getent_passwd'][chezmoi_user][1] }}"
+    chezmoi_user_gid: "{{ ansible_facts['getent_passwd'][chezmoi_user][2] }}"
+    chezmoi_user_home: "{{ ansible_facts['getent_passwd'][chezmoi_user][4] }}"
+
+# Only the first run clones; after that the timer's chezmoi update owns the
+# checkout. A kept home volume therefore keeps its source directory, and a
+# changed chezmoi_repo is not re-applied over it.
+- name: Initialise and apply the dotfiles repository
+  ansible.builtin.command:
+    argv: [/usr/bin/chezmoi, init, --apply, "{{ chezmoi_repo }}"]
+    chdir: "{{ chezmoi_user_home }}"
+    creates: "{{ chezmoi_user_home }}/.local/share/chezmoi"
+  become: true
+  become_user: "{{ chezmoi_user }}"
+  environment:
+    HOME: "{{ chezmoi_user_home }}"
+
+# One item per level: a single deep path would leave the parents owned by root.
+# u+rwx only adds bits, so an existing ~/.config keeps the mode the user chose.
+- name: Ensure the user's systemd unit directories exist
+  ansible.builtin.file:
+    path: "{{ chezmoi_user_home }}/{{ item }}"
+    state: directory
+    owner: "{{ chezmoi_user }}"
+    group: "{{ chezmoi_user_gid }}"
+    mode: u+rwx
+  loop:
+    - .config
+    - .config/systemd
+    - .config/systemd/user
+    - .config/systemd/user/timers.target.wants
+
+# What systemctl --user enable would create, written directly because the user's
+# systemd manager need not be running. follow: false, or the owner would be set
+# on the shared unit in /etc/systemd/user instead of on the link.
+- name: Enable the chezmoi-update timer for the user
+  ansible.builtin.file:
+    src: "{{ chezmoi_unit_dir }}/chezmoi-update.timer"
+    dest: "{{ chezmoi_user_home }}/.config/systemd/user/timers.target.wants/chezmoi-update.timer"
+    state: link
+    owner: "{{ chezmoi_user }}"
+    group: "{{ chezmoi_user_gid }}"
+    follow: false
+  register: chezmoi_timer_link
+
+- name: Check whether the user's systemd manager is running
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "user@{{ chezmoi_user_uid }}.service"]
+  register: chezmoi_user_manager
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# A lingering or logged-in user's manager would otherwise only pick up the timer
+# at its next start. Without one, the symlink is enough: the timer starts with it.
+# Reached as the user through XDG_RUNTIME_DIR, not --machine=user@, which needs
+# systemd-machined.
+- name: Start the chezmoi-update timer in the running user manager
+  ansible.builtin.systemd_service:
+    name: chezmoi-update.timer
+    scope: user
+    daemon_reload: true
+    state: restarted
+  become: true
+  become_user: "{{ chezmoi_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ chezmoi_user_uid }}"
+  when:
+    - chezmoi_user_manager.stdout == 'active'
+    - chezmoi_timer_link is changed or chezmoi_units is changed

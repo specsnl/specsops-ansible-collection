@@ -1,0 +1,13 @@
+# Managed by Ansible — specsnl.specsops.chezmoi
+[Unit]
+Description=Pull and apply the chezmoi dotfiles
+# Skipped, not failed, for a user who never ran chezmoi init.
+ConditionPathExists=%h/.local/share/chezmoi
+
+[Service]
+Type=oneshot
+# Without a TTY, a managed file the user edited by hand fails the update instead
+# of being overwritten; chezmoi diff and chezmoi apply resolve it.
+ExecStart=/usr/bin/chezmoi update --no-tty
+
+# No [Install] section: the timer schedules this.

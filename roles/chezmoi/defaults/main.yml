@@ -1,0 +1,17 @@
+---
+# Pinned: the image bakes this release. The leading v is added where the release
+# URL needs it.
+chezmoi_version: "2.74.2"
+
+# Empty means the role only installs chezmoi and its user units: no source
+# directory, no timer enabled, and the box stays fully usable without dotfiles.
+chezmoi_repo: ""
+
+# The dev_user role's user, so the two cannot drift apart.
+chezmoi_user: "{{ dev_user_name | default('code') }}"
+
+# A systemd OnCalendar expression, not a timespan. Validated with systemd-analyze
+# before the timer is written.
+chezmoi_update_interval: hourly
+
+chezmoi_release_base_url: https://github.com/twpayne/chezmoi/releases/download

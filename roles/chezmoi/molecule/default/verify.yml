@@ -1,0 +1,170 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the chezmoi version
+      ansible.builtin.command: /usr/bin/chezmoi --version
+      register: chezmoi_version_out
+      changed_when: false
+
+    - name: Assert the pinned chezmoi is installed
+      ansible.builtin.assert:
+        that: "'v2.74.2' in chezmoi_version_out.stdout"
+        fail_msg: "unexpected chezmoi version: {{ chezmoi_version_out.stdout }}"
+
+    - name: Stat the source directory
+      ansible.builtin.stat:
+        path: /home/code/.local/share/chezmoi
+      register: chezmoi_source
+
+    - name: Stat the applied fixture file
+      ansible.builtin.stat:
+        path: /home/code/.chezmoi-fixture
+      register: chezmoi_fixture
+
+    - name: Assert the fixture repository was applied as the dev user
+      ansible.builtin.assert:
+        that:
+          - chezmoi_source.stat.isdir | default(false)
+          - chezmoi_source.stat.pw_name == 'code'
+          - chezmoi_fixture.stat.exists
+          - chezmoi_fixture.stat.pw_name == 'code'
+        fail_msg: "chezmoi init --apply did not apply the fixture as code"
+
+    - name: Stat the user's systemd directories
+      ansible.builtin.stat:
+        path: "/home/code/{{ item }}"
+      register: chezmoi_dirs
+      loop:
+        - .config
+        - .config/systemd
+        - .config/systemd/user
+        - .config/systemd/user/timers.target.wants
+
+    # A root-owned parent would stop the user from managing their own units.
+    - name: Assert the directories belong to the dev user
+      ansible.builtin.assert:
+        that: item.stat.pw_name == 'code'
+        fail_msg: "/home/code/{{ item.item }} is owned by {{ item.stat.pw_name }}"
+      loop: "{{ chezmoi_dirs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat the user units
+      ansible.builtin.stat:
+        path: "/etc/systemd/user/{{ item }}"
+      register: chezmoi_units
+      loop:
+        - chezmoi-update.service
+        - chezmoi-update.timer
+
+    # Shared by every user, so the dev user must not be able to rewrite them.
+    - name: Assert the user units stay owned by root
+      ansible.builtin.assert:
+        that: item.stat.pw_name == 'root'
+        fail_msg: "{{ item.item }} is owned by {{ item.stat.pw_name }}"
+      loop: "{{ chezmoi_units.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat the timer's enable link
+      ansible.builtin.stat:
+        path: /home/code/.config/systemd/user/timers.target.wants/chezmoi-update.timer
+      register: chezmoi_timer_link
+
+    - name: Assert the enable link points at the shared timer
+      ansible.builtin.assert:
+        that:
+          - chezmoi_timer_link.stat.islnk | default(false)
+          - chezmoi_timer_link.stat.lnk_source == '/etc/systemd/user/chezmoi-update.timer'
+          - chezmoi_timer_link.stat.pw_name == 'code'
+        fail_msg: "the timer's enable link is missing or wrong"
+
+    - name: Check whether the timer is enabled for the dev user
+      ansible.builtin.command: systemctl --user is-enabled chezmoi-update.timer
+      become_user: code
+      environment:
+        XDG_RUNTIME_DIR: /run/user/2000
+      register: chezmoi_timer_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether the timer is active for the dev user
+      ansible.builtin.command: systemctl --user is-active chezmoi-update.timer
+      become_user: code
+      environment:
+        XDG_RUNTIME_DIR: /run/user/2000
+      register: chezmoi_timer_active
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the timer is enabled and running
+      ansible.builtin.assert:
+        that:
+          - chezmoi_timer_enabled.stdout == 'enabled'
+          - chezmoi_timer_active.stdout == 'active'
+        fail_msg: >-
+          chezmoi-update.timer is {{ chezmoi_timer_enabled.stdout }}/{{ chezmoi_timer_active.stdout }},
+          expected enabled/active
+
+    - name: Read the timer's parsed schedule
+      ansible.builtin.command: systemctl --user show chezmoi-update.timer --property=TimersCalendar --value
+      become_user: code
+      environment:
+        XDG_RUNTIME_DIR: /run/user/2000
+      register: chezmoi_timer_calendar
+      changed_when: false
+
+    - name: Assert systemd parsed the OnCalendar expression
+      ansible.builtin.assert:
+        that: "'OnCalendar=' in chezmoi_timer_calendar.stdout"
+        fail_msg: "systemd did not accept the OnCalendar expression (TimersCalendar='{{ chezmoi_timer_calendar.stdout }}')"
+
+    - name: Push a change to the fixture repository
+      ansible.builtin.shell: |
+        set -eu
+        work=$(mktemp -d)
+        git clone --quiet /srv/dotfiles.git "$work"
+        printf 'pulled by chezmoi update\n' > "$work/dot_chezmoi-update"
+        git -C "$work" add .
+        git -C "$work" -c user.name=molecule -c user.email=molecule@example.com commit --quiet -m update
+        git -C "$work" push --quiet origin main
+        rm -rf "$work"
+      become: true
+      become_user: code
+      changed_when: false
+
+    # What the timer fires: a oneshot, so start blocks until the update is done.
+    - name: Run the update service as the timer would
+      ansible.builtin.command: systemctl --user start chezmoi-update.service
+      become_user: code
+      environment:
+        XDG_RUNTIME_DIR: /run/user/2000
+      register: chezmoi_update_start
+      changed_when: false
+      failed_when: false
+
+    - name: Read the update service result
+      ansible.builtin.command: systemctl --user show chezmoi-update.service --property=Result --value
+      become_user: code
+      environment:
+        XDG_RUNTIME_DIR: /run/user/2000
+      register: chezmoi_update_result
+      changed_when: false
+
+    - name: Stat the file the update should have pulled
+      ansible.builtin.stat:
+        path: /home/code/.chezmoi-update
+      register: chezmoi_updated
+
+    - name: Assert chezmoi update pulled and applied the change
+      ansible.builtin.assert:
+        that:
+          - chezmoi_update_start.rc == 0
+          - chezmoi_update_result.stdout == 'success'
+          - chezmoi_updated.stat.exists
+        fail_msg: >-
+          chezmoi-update.service did not apply the new commit
+          (rc={{ chezmoi_update_start.rc }}, result={{ chezmoi_update_result.stdout }},
+          stderr={{ chezmoi_update_start.stderr }})

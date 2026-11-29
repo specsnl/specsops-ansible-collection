@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: chezmoi
+  namespace: specsnl
+  author: Ilyes Ahidar
+  description: Pinned chezmoi, and a dotfiles repository applied for the dev user and kept current by a systemd user timer
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - resolute
+  galaxy_tags:
+    - ubuntu
+    - resolute
+    - dotfiles
+    - systemd
+dependencies: []

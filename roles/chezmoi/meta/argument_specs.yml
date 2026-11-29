@@ -1,0 +1,42 @@
+---
+argument_specs:
+  main:
+    short_description: chezmoi and a dotfiles repository for the dev user
+    description: >-
+      Installs a pinned chezmoi release .deb, checked against the release's
+      checksums file, and ships a chezmoi-update systemd user service/timer pair in
+      /etc/systemd/user. With chezmoi_repo set it runs chezmoi init --apply as
+      chezmoi_user and enables the timer for that user, which then runs chezmoi
+      update. Without chezmoi_repo the role does nothing beyond the install.
+    options:
+      chezmoi_version:
+        type: str
+        default: "2.74.2"
+        description: >-
+          chezmoi release to install, without the leading v. The .deb is taken from
+          the GitHub release and checked against its checksums file.
+      chezmoi_repo:
+        type: str
+        default: ""
+        description: >-
+          Dotfiles repository passed to chezmoi init --apply, e.g.
+          https://github.com/example/dotfiles.git. Empty — the default — leaves the
+          user untouched: no source directory and no timer enabled. Only the first
+          run clones; a changed value is not re-applied over an existing
+          ~/.local/share/chezmoi.
+      chezmoi_user:
+        type: str
+        description: >-
+          User the dotfiles are applied for and the timer is enabled for. Must
+          already exist. Defaults to dev_user_name, else code.
+      chezmoi_update_interval:
+        type: str
+        default: hourly
+        description: >-
+          Timer OnCalendar expression. This is a calendar event, not a timespan, so
+          "1h" is invalid; the role validates the value with systemd-analyze before
+          writing the timer.
+      chezmoi_release_base_url:
+        type: str
+        default: https://github.com/twpayne/chezmoi/releases/download
+        description: Override for a mirror of the chezmoi GitHub releases.
