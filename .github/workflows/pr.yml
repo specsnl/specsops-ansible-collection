@@ -44,6 +44,7 @@ jobs:
       tailscale_client: ${{ steps.filter.outputs.tailscale_client }}
       dev_user: ${{ steps.filter.outputs.dev_user }}
       herdr: ${{ steps.filter.outputs.herdr }}
+      autostop: ${{ steps.filter.outputs.autostop }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -109,6 +110,8 @@ jobs:
               - "roles/dev_user/**"
             herdr:
               - "roles/herdr/**"
+            autostop:
+              - "roles/autostop/**"
 
   lint:
     name: Lint
@@ -186,6 +189,8 @@ jobs:
             run: ${{ needs.changes.outputs.dev_user }}
           - role: herdr
             run: ${{ needs.changes.outputs.herdr }}
+          - role: autostop
+            run: ${{ needs.changes.outputs.autostop }}
     steps:
       - uses: actions/checkout@v7
         if: ${{ matrix.run == 'true' }}
