@@ -21,7 +21,9 @@ argument_specs:
         elements: str
         default:
           - /var/lib/netbird
+          - /var/lib/tailscale
         description: >-
           Paths deleted outright, for per-host state that every VM built from the image
-          would otherwise share. The default is the NetBird client's state, which holds
-          its WireGuard private key.
+          would otherwise share. The defaults are the NetBird client's state, which holds
+          its WireGuard private key, and the Tailscale client's, which holds its machine
+          key and log ID.

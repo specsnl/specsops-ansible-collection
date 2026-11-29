@@ -70,6 +70,16 @@
         that: not cleanup_netbird_state.stat.exists
         fail_msg: "/var/lib/netbird survived the cleanup"
 
+    - name: Stat the Tailscale client state directory
+      ansible.builtin.stat:
+        path: /var/lib/tailscale
+      register: cleanup_tailscale_state
+
+    - name: Assert the Tailscale client state was deleted
+      ansible.builtin.assert:
+        that: not cleanup_tailscale_state.stat.exists
+        fail_msg: "/var/lib/tailscale survived the cleanup"
+
     - name: Run the role again as if on a VM
       ansible.builtin.include_role:
         name: specsnl.specsops.cleanup
