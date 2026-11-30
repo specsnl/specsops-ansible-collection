@@ -1,0 +1,429 @@
+#!/bin/bash
+# herdr-autostop — power the machine off after N idle hours, or N hours after boot.
+# Managed by Ansible — specsnl.specsops.autostop
+set -euo pipefail
+
+CONF=${HERDR_AUTOSTOP_CONF:-/etc/herdr-autostop.conf}
+STATE_DIR=${HERDR_AUTOSTOP_STATE_DIR:-/var/lib/herdr-autostop}
+UPTIME_FILE=${HERDR_AUTOSTOP_UPTIME_FILE:-/proc/uptime}
+DEV_USER=${HERDR_AUTOSTOP_USER:-${SUDO_USER:-}}
+# Run as the dev user itself, as through hc exec, it reads its own terminals.
+if [[ -z $DEV_USER && $(id -u) -ne 0 ]]; then DEV_USER=$(id -un); fi
+
+WARN_SECONDS=900
+HC_TERMINAL=herdr-autostop
+
+usage() {
+  cat <<'EOF'
+Usage: herdr-autostop <command>
+
+  status                 show the mode and when the machine powers off
+  status --json          the same as one JSON object, for scripts and Herdr mods
+  enable --idle <N>h     power off after N hours without SSH, mosh or working hc terminals
+  enable --after <N>h    power off N hours after boot
+  disable                never power off
+  snooze [<N>h]          put the power-off back by N hours (default 1h) from now
+  check                  what the timer runs every 5 minutes
+
+Changing the mode needs root; the command re-runs itself with sudo.
+EOF
+}
+
+die() {
+  echo "herdr-autostop: $*" >&2
+  exit 2
+}
+
+now() { date +%s; }
+
+fmt_time() { date -d "@$1" '+%H:%M %Z'; }
+
+# "3", "3h" → 3. Whole hours from 1 to 168.
+parse_hours() {
+  local h=${1%h}
+  [[ $h =~ ^[0-9]+$ ]] || return 1
+  h=$((10#$h))
+  ((h >= 1 && h <= 168)) || return 1
+  echo "$h"
+}
+
+read_state() {
+  local f="$STATE_DIR/$1"
+  if [[ -r $f ]]; then
+    local v
+    v=$(<"$f")
+    [[ $v =~ ^[0-9]+$ ]] && {
+      echo "$v"
+      return
+    }
+  fi
+  echo ""
+}
+
+write_state() {
+  printf '%s\n' "$2" >"$STATE_DIR/$1.tmp"
+  mv -f "$STATE_DIR/$1.tmp" "$STATE_DIR/$1"
+}
+
+clear_state() { rm -f "$STATE_DIR/$1"; }
+
+# Sets MODE and HOURS. A missing or broken config is "off": the machine is never
+# powered off because of a file it cannot read.
+load_config() {
+  MODE=off
+  HOURS=3
+  [[ -r $CONF ]] || return 0
+  local key value mode="" hours=""
+  while IFS='=' read -r key value; do
+    key=${key//[[:space:]]/}
+    value=${value//[[:space:]]/}
+    case $key in
+      mode) mode=$value ;;
+      hours) hours=$value ;;
+    esac
+  done < <(grep -E '^[[:space:]]*(mode|hours)[[:space:]]*=' "$CONF" || true)
+  case $mode in
+    off | idle | after) ;;
+    *)
+      echo "herdr-autostop: ignoring $CONF: mode '$mode' is not off, idle or after" >&2
+      return 0
+      ;;
+  esac
+  if [[ $mode != off ]]; then
+    hours=$(parse_hours "$hours") || {
+      echo "herdr-autostop: ignoring $CONF: hours '$hours' is not 1-168" >&2
+      return 0
+    }
+    HOURS=$hours
+  fi
+  MODE=$mode
+}
+
+write_config() {
+  local tmp="$CONF.tmp"
+  {
+    echo "# herdr-autostop: off, idle (N hours without sessions or working hc"
+    echo "# terminals) or after (N hours after boot)."
+    echo "# Change it with: herdr-autostop enable --idle 2h | --after 8h | disable"
+    echo "mode=$1"
+    echo "hours=$2"
+  } >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$CONF"
+}
+
+boot_time() {
+  local up
+  read -r up _ <"$UPTIME_FILE"
+  echo $(($(now) - ${up%%.*}))
+}
+
+# Logins with a terminal: SSH with a pty, mosh (utmp through utempter) and the
+# console.
+tty_sessions() { who | grep -c . || true; }
+
+# SSH sessions without a pty, as VS Code Remote-SSH and Zed remote open them.
+# The connection hc on another machine keeps to this one ends in
+# `herdr-core connect` and does not count: it stays up while the laptop is open.
+notty_sessions() {
+  ps -eo pid=,ppid=,args= | awk '
+    {
+      pid = $1; ppid = $2
+      $1 = ""; $2 = ""
+      sub(/^ +/, "")
+      parent[pid] = ppid; cmd[pid] = $0
+    }
+    END {
+      for (p in cmd) if (cmd[p] ~ /^sshd(-session)?: [^ ]+@notty/) sess[p] = 1
+      for (p in cmd) {
+        if (cmd[p] !~ /(^|\/)herdr-core connect/) continue
+        q = parent[p]
+        for (n = 0; n < 64 && (q in parent); n++) {
+          if (q in sess) { hc[q] = 1; break }
+          q = parent[q]
+        }
+      }
+      c = 0
+      for (s in sess) if (!(s in hc)) c++
+      print c
+    }'
+}
+
+as_dev_user() {
+  if [[ $(id -un) == "$DEV_USER" ]]; then
+    "$@"
+    return
+  fi
+  local uid home
+  uid=$(id -u "$DEV_USER")
+  home=$(getent passwd "$DEV_USER" | cut -d: -f6)
+  runuser -u "$DEV_USER" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" "$@"
+}
+
+core_running() {
+  [[ -n $DEV_USER ]] && pgrep -u "$DEV_USER" -x herdr-core >/dev/null 2>&1
+}
+
+# Local hc terminals whose agent is working. Prints "error" when hc does not
+# answer, which counts as activity: a monitoring failure never ends running work.
+working_terminals() {
+  core_running || {
+    echo 0
+    return
+  }
+  local out
+  if ! out=$(as_dev_user timeout 30 hc ls --json 2>/dev/null); then
+    echo error
+    return
+  fi
+  jq -r --arg own "$HC_TERMINAL" '
+    [.terminals[]?
+      | select((.address // "") | contains("/") | not)
+      | select((.name // "") != $own)
+      | select(.status == "working")] | length' <<<"$out" 2>/dev/null || echo error
+}
+
+# Sets ACTIVITY to a description of what keeps the machine busy, or "".
+detect_activity() {
+  local tty notty working
+  tty=$(tty_sessions)
+  notty=$(notty_sessions)
+  working=$(working_terminals)
+  ACTIVITY=""
+  ((tty > 0)) && ACTIVITY+="$tty terminal session(s) "
+  ((notty > 0)) && ACTIVITY+="$notty SSH session(s) without a terminal "
+  if [[ $working == error ]]; then
+    ACTIVITY+="hc not answering "
+  elif ((working > 0)); then
+    ACTIVITY+="$working working hc terminal(s) "
+  fi
+  ACTIVITY=${ACTIVITY% }
+}
+
+# Sets DEADLINE (0 when the mode is off), from the config and the state.
+compute_deadline() {
+  local t boot last snooze
+  t=$(now)
+  boot=$(boot_time)
+  DEADLINE=0
+  case $MODE in
+    off) return ;;
+    after) DEADLINE=$((boot + HOURS * 3600)) ;;
+    idle)
+      last=$(read_state last-active)
+      # Nothing from before this boot counts: the box was off meanwhile.
+      if [[ -z $last ]] || ((last < boot)); then last=$boot; fi
+      DEADLINE=$((last + HOURS * 3600))
+      ;;
+  esac
+  snooze=$(read_state snooze-until)
+  if [[ -n $snooze ]] && ((snooze > DEADLINE)); then DEADLINE=$snooze; fi
+  return 0
+}
+
+notify() {
+  local msg=$1
+  wall "$msg" 2>/dev/null || true
+  if core_running; then
+    as_dev_user hc run --bg --no-parent --rm --name "$HC_TERMINAL" --cwd / \
+      -- sh -c 'printf "%s\n" "$1"; sleep 900' herdr-autostop "$msg" >/dev/null 2>&1 || true
+  fi
+}
+
+cmd_check() {
+  local t warned
+  load_config
+  t=$(now)
+  if [[ $MODE == off ]]; then
+    clear_state warned-at
+    return 0
+  fi
+  if [[ $MODE == idle ]]; then
+    detect_activity
+    if [[ -n $ACTIVITY ]]; then
+      write_state last-active "$t"
+      clear_state warned-at
+      return 0
+    fi
+    # The first check after enabling or booting starts the idle clock.
+    [[ -n $(read_state last-active) ]] || write_state last-active "$t"
+  fi
+  compute_deadline
+  warned=$(read_state warned-at)
+  # A warning from before this boot was never followed by a power-off.
+  if [[ -n $warned ]] && ((warned < $(boot_time))); then
+    clear_state warned-at
+    warned=""
+  fi
+  if [[ -n $warned ]] && ((warned + WARN_SECONDS <= t)) && ((DEADLINE <= t)); then
+    echo "herdr-autostop: powering off ($MODE ${HOURS}h)"
+    clear_state warned-at
+    clear_state snooze-until
+    systemctl poweroff
+    return 0
+  fi
+  if [[ -z $warned ]] && ((DEADLINE - WARN_SECONDS <= t)); then
+    local at=$DEADLINE
+    ((at < t + WARN_SECONDS)) && at=$((t + WARN_SECONDS))
+    write_state warned-at "$t"
+    notify "herdr-autostop: this machine powers off at $(fmt_time "$at") ($MODE ${HOURS}h). Run 'herdr-autostop snooze 1h' to put it back, or 'herdr-autostop disable'."
+    echo "herdr-autostop: warned, powering off at $(fmt_time "$at")"
+  fi
+}
+
+# Sets ST_* to what status reports: the text and the JSON read the same values.
+# ST_DEADLINE stays empty while the machine is active or the mode is off, and
+# ST_BY_WARNING is 1 when the warning, not the limit, sets the power-off time.
+read_status() {
+  local snooze warned
+  ST_NOW=$(now)
+  ST_ACTIVITY=""
+  ST_DEADLINE=""
+  ST_SNOOZE=""
+  ST_WARNED=""
+  ST_BY_WARNING=0
+  load_config
+  [[ $MODE != off ]] || return 0
+  if [[ $MODE == idle ]]; then
+    detect_activity
+    ST_ACTIVITY=$ACTIVITY
+  fi
+  snooze=$(read_state snooze-until)
+  if [[ -n $snooze ]] && ((snooze > ST_NOW)); then ST_SNOOZE=$snooze; fi
+  # A warning from before this boot was never followed by a power-off.
+  warned=$(read_state warned-at)
+  if [[ -n $warned ]] && ((warned >= $(boot_time))); then ST_WARNED=$warned; fi
+  [[ -z $ST_ACTIVITY ]] || return 0
+  compute_deadline
+  ST_DEADLINE=$DEADLINE
+  if [[ -n $ST_WARNED ]] && ((ST_WARNED + WARN_SECONDS > DEADLINE)); then
+    ST_DEADLINE=$((ST_WARNED + WARN_SECONDS))
+    ST_BY_WARNING=1
+  fi
+}
+
+status_text() {
+  case $MODE in
+    off) echo "mode:     off (never powers off)" ;;
+    idle) echo "mode:     idle ${HOURS}h (after ${HOURS} hours without sessions or working hc terminals)" ;;
+    after) echo "mode:     after ${HOURS}h (${HOURS} hours after boot)" ;;
+  esac
+  [[ $MODE != off ]] || return 0
+  if [[ $MODE == idle ]]; then
+    if [[ -n $ST_ACTIVITY ]]; then
+      echo "activity: $ST_ACTIVITY"
+      echo "power-off: not while active, then ${HOURS}h later"
+      return 0
+    fi
+    echo "activity: none"
+  fi
+  if [[ -n $ST_SNOOZE ]]; then echo "snoozed:  until $(fmt_time "$ST_SNOOZE")"; fi
+  if ((ST_BY_WARNING)); then
+    echo "power-off: $(fmt_time "$ST_DEADLINE") (warned)"
+  else
+    echo "power-off: $(fmt_time "$ST_DEADLINE")"
+  fi
+}
+
+# The contract a Herdr mod reads through hc exec; documented in the role README.
+# Change it only by adding fields, or raise "version".
+status_json() {
+  local hours=null
+  [[ $MODE == off ]] || hours=$HOURS
+  jq -nc \
+    --arg mode "$MODE" \
+    --argjson hours "$hours" \
+    --arg activity "$ST_ACTIVITY" \
+    --arg deadline "$ST_DEADLINE" \
+    --arg snoozed_until "$ST_SNOOZE" \
+    --arg warned_at "$ST_WARNED" \
+    --argjson now "$ST_NOW" \
+    'def epoch: if . == "" then null else tonumber end;
+    {
+      version: 1,
+      mode: $mode,
+      hours: $hours,
+      activity: (if $mode == "idle" and $activity != "" then $activity else null end),
+      deadline: ($deadline | epoch),
+      snoozed_until: ($snoozed_until | epoch),
+      warned_at: ($warned_at | epoch),
+      now: $now
+    }'
+}
+
+cmd_status() {
+  # Sequential, not chained with &&: set -e does not apply inside a function
+  # called on the left of &&.
+  if [[ $# -eq 0 ]]; then
+    read_status
+    status_text
+  elif [[ $# -eq 1 && $1 == --json ]]; then
+    read_status
+    status_json
+  else
+    die "usage: herdr-autostop status [--json]"
+  fi
+}
+
+cmd_enable() {
+  local mode hours
+  [[ $# -eq 2 ]] || die "usage: herdr-autostop enable --idle <N>h | --after <N>h"
+  case $1 in
+    --idle) mode=idle ;;
+    --after) mode=after ;;
+    *) die "usage: herdr-autostop enable --idle <N>h | --after <N>h" ;;
+  esac
+  hours=$(parse_hours "$2") || die "hours must be a whole number from 1 to 168, like 3h"
+  write_config "$mode" "$hours"
+  clear_state warned-at
+  clear_state snooze-until
+  write_state last-active "$(now)"
+  cmd_status
+}
+
+cmd_disable() {
+  [[ $# -eq 0 ]] || die "usage: herdr-autostop disable"
+  load_config
+  write_config off "$HOURS"
+  clear_state warned-at
+  clear_state snooze-until
+  cmd_status
+}
+
+cmd_snooze() {
+  local hours
+  [[ $# -le 1 ]] || die "usage: herdr-autostop snooze [<N>h]"
+  hours=$(parse_hours "${1:-1h}") || die "hours must be a whole number from 1 to 168, like 1h"
+  write_state snooze-until $(($(now) + hours * 3600))
+  clear_state warned-at
+  cmd_status
+}
+
+# Re-run through sudo when the config or state cannot be written: sudo resets the
+# environment, so the paths above are the defaults there.
+need_write() {
+  if [[ -w $(dirname "$CONF") && (! -e $CONF || -w $CONF) && -w $STATE_DIR ]]; then
+    return 0
+  fi
+  [[ $(id -u) -ne 0 ]] || die "cannot write $CONF or $STATE_DIR"
+  exec sudo -- "$0" "$@"
+}
+
+main() {
+  local cmd=${1:-}
+  [[ $# -gt 0 ]] && shift
+  case $cmd in
+    status) cmd_status "$@" ;;
+    enable | disable | snooze | check)
+      need_write "$cmd" "$@"
+      "cmd_$cmd" "$@"
+      ;;
+    -h | --help | help) usage ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

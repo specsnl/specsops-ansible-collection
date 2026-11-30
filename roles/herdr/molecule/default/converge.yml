@@ -1,0 +1,10 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    dev_user_name: code
+  tasks:
+    - name: Include herdr role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.herdr

@@ -1,0 +1,34 @@
+---
+argument_specs:
+  main:
+    short_description: herdr-autostop, a user-controlled power-off
+    description: >-
+      Installs /usr/local/bin/herdr-autostop and a systemd timer that runs its check
+      every 5 minutes. The check powers the machine off after a number of hours
+      without SSH or mosh sessions and working hc terminals (idle), or a number of
+      hours after boot (after), with a warning through wall and hc 15 minutes
+      ahead. Writes /etc/herdr-autostop.conf from the defaults only when it does
+      not exist yet, and lets autostop_user run exactly this command as root
+      through sudo, so the user's own choice survives later runs.
+    options:
+      autostop_mode:
+        type: str
+        default: idle
+        choices:
+          - "off"
+          - idle
+          - after
+        description: >-
+          Mode written to a new /etc/herdr-autostop.conf. An existing file is never
+          changed.
+      autostop_hours:
+        type: int
+        default: 3
+        description: >-
+          Hours written to a new /etc/herdr-autostop.conf, from 1 to 168. An existing
+          file is never changed.
+      autostop_user:
+        type: str
+        description: >-
+          User whose hc terminals count as activity and who may run herdr-autostop as
+          root through sudo. Must already exist. Defaults to dev_user_name, else code.

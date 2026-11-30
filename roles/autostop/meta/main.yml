@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: autostop
+  namespace: specsnl
+  author: Ilyes Ahidar
+  description: herdr-autostop, a user-controlled power-off after N idle hours or N hours after boot, checked by a systemd timer
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - resolute
+  galaxy_tags:
+    - ubuntu
+    - resolute
+    - development
+    - systemd
+    - cost
+dependencies: []

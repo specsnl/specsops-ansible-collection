@@ -1,0 +1,13 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    dev_user_name: code
+    # Molecule's container runs systemd, so let the role start the timer. The
+    # first check only starts the idle clock: nothing powers off within hours.
+    autostop_in_container: false
+  tasks:
+    - name: Include autostop role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.autostop

@@ -1,0 +1,205 @@
+---
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Copy the unit tests
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/tests/test-herdr-autostop.sh"
+        dest: /home/code/test-herdr-autostop.sh
+        owner: code
+        group: code
+        mode: "0644"
+
+    # Against the installed script, as a user other than root. /tmp is a noexec
+    # tmpfs here, and the fakes have to run.
+    - name: Run the unit tests
+      ansible.builtin.command:
+        argv: [su, code, --command, "TMPDIR=/home/code bash /home/code/test-herdr-autostop.sh /usr/local/bin/herdr-autostop"]
+      register: autostop_unit_tests
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the unit tests pass
+      ansible.builtin.assert:
+        that:
+          - autostop_unit_tests.rc == 0
+          - autostop_unit_tests.stdout is search('^[0-9]+/[0-9]+ passed$', multiline=true)
+          - autostop_unit_tests.stdout is not search('^FAIL ', multiline=true)
+        fail_msg: "{{ autostop_unit_tests.stdout_lines + autostop_unit_tests.stderr_lines }}"
+
+    - name: Check whether the timer is enabled
+      ansible.builtin.command: systemctl is-enabled herdr-autostop.timer
+      register: autostop_timer_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether the timer is active
+      ansible.builtin.command: systemctl is-active herdr-autostop.timer
+      register: autostop_timer_active
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the timer is enabled and running
+      ansible.builtin.assert:
+        that:
+          - autostop_timer_enabled.stdout == 'enabled'
+          - autostop_timer_active.stdout == 'active'
+        fail_msg: >-
+          herdr-autostop.timer is {{ autostop_timer_enabled.stdout }}/{{ autostop_timer_active.stdout }},
+          expected enabled/active
+
+    # The real check on a real host: who, ps, pgrep and the default config.
+    - name: Run the check as the timer would
+      ansible.builtin.command: systemctl start herdr-autostop.service
+      changed_when: false
+
+    - name: Read the check's result
+      ansible.builtin.command: systemctl show herdr-autostop.service --property=Result --value
+      register: autostop_check_result
+      changed_when: false
+
+    - name: Stat the idle clock
+      ansible.builtin.stat:
+        path: /var/lib/herdr-autostop/last-active
+      register: autostop_last_active
+
+    - name: Assert the check ran and started the idle clock
+      ansible.builtin.assert:
+        that:
+          - autostop_check_result.stdout == 'success'
+          - autostop_last_active.stat.exists
+        fail_msg: "result {{ autostop_check_result.stdout }}, last-active exists: {{ autostop_last_active.stat.exists }}"
+
+    - name: Check the sudoers files
+      ansible.builtin.command: /usr/sbin/visudo -c
+      changed_when: false
+
+    - name: List the dev user's sudo rights
+      ansible.builtin.command:
+        argv: [sudo, --list, --other-user=code]
+      register: autostop_sudo_rights
+      changed_when: false
+
+    - name: Assert the dev user may run exactly herdr-autostop as root
+      ansible.builtin.assert:
+        that:
+          - autostop_sudo_rights.stdout is search('\(root\) NOPASSWD:\s*/usr/local/bin/herdr-autostop$', multiline=true)
+          - autostop_sudo_rights.stdout is not search('NOPASSWD:\s*ALL')
+        fail_msg: "{{ autostop_sudo_rights.stdout }}"
+
+    - name: Read the status as the dev user
+      ansible.builtin.command:
+        argv: [su, code, --command, "herdr-autostop status"]
+      register: autostop_status_default
+      changed_when: false
+
+    - name: Assert the defaults were written
+      ansible.builtin.assert:
+        that: >-
+          autostop_status_default.stdout is search('^mode: +idle 3h', multiline=true)
+        fail_msg: "{{ autostop_status_default.stdout }}"
+
+    # How a Herdr mod reads it through hc exec: as the dev user, without sudo.
+    - name: Read the JSON status as the dev user
+      ansible.builtin.command:
+        argv: [su, code, --command, "herdr-autostop status --json"]
+      register: autostop_json_default
+      changed_when: false
+
+    - name: Assert the JSON status reports the defaults
+      ansible.builtin.assert:
+        that:
+          - (autostop_json_default.stdout | from_json).version == 1
+          - (autostop_json_default.stdout | from_json).mode == 'idle'
+          - (autostop_json_default.stdout | from_json).hours == 3
+          - (autostop_json_default.stdout | from_json).activity is none
+          - (autostop_json_default.stdout | from_json).deadline is integer
+          - (autostop_json_default.stdout | from_json).deadline > (autostop_json_default.stdout | from_json).now
+          - (autostop_json_default.stdout | from_json).snoozed_until is none
+          - (autostop_json_default.stdout | from_json).warned_at is none
+        fail_msg: "{{ autostop_json_default.stdout }}"
+
+    # Without sudo: the script re-runs itself through the sudoers entry.
+    - name: Change the mode as the dev user
+      ansible.builtin.command:
+        argv: [su, code, --command, "herdr-autostop enable --after 8h"]
+      register: autostop_enable
+      changed_when: false
+
+    - name: Run the role again
+      ansible.builtin.include_role:
+        name: specsnl.specsops.autostop
+      vars:
+        dev_user_name: code
+        autostop_in_container: false
+
+    - name: Read the config after the second run
+      ansible.builtin.slurp:
+        src: /etc/herdr-autostop.conf
+      register: autostop_conf
+
+    - name: Assert the user's choice survived the run
+      ansible.builtin.assert:
+        that:
+          - autostop_conf.content | b64decode is search('(?m)^mode=after$')
+          - autostop_conf.content | b64decode is search('(?m)^hours=8$')
+        fail_msg: "{{ autostop_conf.content | b64decode }} ({{ autostop_enable.stdout }})"
+
+    - name: Read the JSON status after the second run
+      ansible.builtin.command:
+        argv: [su, code, --command, "herdr-autostop status --json"]
+      register: autostop_json_after
+      changed_when: false
+
+    - name: Assert the JSON status reports the user's mode
+      ansible.builtin.assert:
+        that:
+          - (autostop_json_after.stdout | from_json).mode == 'after'
+          - (autostop_json_after.stdout | from_json).hours == 8
+          - (autostop_json_after.stdout | from_json).activity is none
+          - (autostop_json_after.stdout | from_json).deadline is integer
+        fail_msg: "{{ autostop_json_after.stdout }}"
+
+    # The toggles a Herdr mod sends: sudo -n, so a missing rule fails instead of
+    # waiting for a password.
+    - name: Snooze through sudo -n as the dev user
+      ansible.builtin.command:
+        argv: [su, code, --command, "sudo -n herdr-autostop snooze 2h"]
+      changed_when: false
+
+    - name: Read the JSON status after the snooze
+      ansible.builtin.command:
+        argv: [su, code, --command, "herdr-autostop status --json"]
+      register: autostop_json_snoozed
+      changed_when: false
+
+    - name: Assert the snooze shows
+      ansible.builtin.assert:
+        that:
+          - (autostop_json_snoozed.stdout | from_json).snoozed_until is integer
+          - >-
+            (autostop_json_snoozed.stdout | from_json).snoozed_until
+            >= (autostop_json_snoozed.stdout | from_json).now + 7000
+        fail_msg: "{{ autostop_json_snoozed.stdout }}"
+
+    - name: Disable through sudo -n as the dev user
+      ansible.builtin.command:
+        argv: [su, code, --command, "sudo -n herdr-autostop disable"]
+      changed_when: false
+
+    - name: Read the JSON status when off
+      ansible.builtin.command:
+        argv: [su, code, --command, "herdr-autostop status --json"]
+      register: autostop_json_off
+      changed_when: false
+
+    - name: Assert the JSON status reports off
+      ansible.builtin.assert:
+        that:
+          - autostop_json_off.rc == 0
+          - (autostop_json_off.stdout | from_json).mode == 'off'
+          - (autostop_json_off.stdout | from_json).hours is none
+          - (autostop_json_off.stdout | from_json).deadline is none
+          - (autostop_json_off.stdout | from_json).snoozed_until is none
+        fail_msg: "{{ autostop_json_off.stdout }}"

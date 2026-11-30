@@ -1,0 +1,16 @@
+---
+minor_changes:
+  - >-
+    herdr - new role that installs the pinned ``herdr`` release binary
+    (``herdr_version``) to ``/usr/local/bin`` and the pinned herdr-core release
+    (``herdr_core_version``) from ``releases.herdr.dev/core``, linked onto the PATH as
+    ``herdr-core`` and ``hc``. Both downloads are checked against per-architecture
+    checksums pinned in the defaults. The role enables lingering for ``herdr_user``
+    (``dev_user_name``, else ``code``), so herdr and hc terminals survive logout, and sets
+    ``version_check = false`` in the ``[update]`` section of that user's
+    ``~/.config/herdr/config.toml``, leaving the rest of the file alone.
+
+trivial:
+  - >-
+    CI - ``herdr`` is wired into the Molecule matrices of ``pr.yml`` and ``main.yml`` and
+    into the Taskfile ``ROLES`` fan-out.

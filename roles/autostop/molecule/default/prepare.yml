@@ -1,0 +1,19 @@
+---
+# Stand-in for the dev_user role, without its sudo rule: the autostop entry has
+# to work on its own.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Create the dev user
+      ansible.builtin.user:
+        name: code
+        uid: 2000
+        create_home: true
+        shell: /bin/bash
+
+    - name: Install sudo
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+        update_cache: true

@@ -1,0 +1,11 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    dev_user_ssh_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f molecule@example.com
+  tasks:
+    - name: Include dev_user role
+      ansible.builtin.include_role:
+        name: specsnl.specsops.dev_user

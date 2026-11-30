@@ -1,0 +1,181 @@
+---
+# stat, not a fileglob lookup: lookups run on the controller, which is itself a
+# container here, and would mark every target — real VMs included — as one.
+- name: Stat container marker files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: dev_user_container_markers
+  loop:
+    - /.dockerenv
+    - /run/.containerenv
+  when: dev_user_in_container is not defined
+
+- name: Detect container environment
+  ansible.builtin.set_fact:
+    dev_user_in_container: >-
+      {{ (ansible_facts['virtualization_type'] | default('') in
+          ['docker', 'container', 'containerd', 'podman', 'lxc'])
+         or (dev_user_container_markers.results
+             | selectattr('stat.exists') | list | length > 0) }}
+  when: dev_user_in_container is not defined
+
+- name: Assert the architecture maps to the release artifacts
+  ansible.builtin.assert:
+    that:
+      - dev_user_arch in dev_user_task_arch_map
+      - dev_user_arch in dev_user_task_checksums
+      - dev_user_arch in dev_user_mise_checksums
+    fail_msg: >-
+      No pinned Task or mise artifact for {{ dev_user_arch }} — this role installs
+      the x86_64 and aarch64 releases.
+    quiet: true
+
+# sshd keeps the first value it reads, and the drop-ins are read in name order.
+- name: Assert the sshd drop-in sorts before the hardening drop-in
+  ansible.builtin.assert:
+    that: >-
+      (dev_user_sshd_dropin_path | basename)
+      < (hardening_ssh_dropin_path | default(dev_user_hardening_dropin_default) | basename)
+    fail_msg: >-
+      {{ dev_user_sshd_dropin_path | basename }} sorts after
+      {{ hardening_ssh_dropin_path | default(dev_user_hardening_dropin_default) | basename }},
+      so sshd would never read its AllowTcpForwarding.
+    quiet: true
+
+# Fails before anything changes rather than creating the group: docker belongs
+# to the docker role, and a user silently left out of it only finds out at the
+# first permission denied on the socket.
+- name: Look up the dev user's groups
+  ansible.builtin.getent:
+    database: group
+    key: "{{ item }}"
+    fail_key: false
+  loop: "{{ dev_user_groups }}"
+  register: dev_user_group_lookup
+
+- name: Assert the dev user's groups exist
+  ansible.builtin.assert:
+    that: item.ansible_facts.getent_group[item.item] is not none
+    fail_msg: >-
+      Group {{ item.item }} does not exist. Run the role that owns it first (the
+      docker role for docker), or drop it from dev_user_groups.
+    quiet: true
+  loop: "{{ dev_user_group_lookup.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Install the host basics
+  ansible.builtin.apt:
+    name: "{{ dev_user_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the dev user's group
+  ansible.builtin.group:
+    name: "{{ dev_user_name }}"
+    gid: "{{ dev_user_gid }}"
+    state: present
+
+# A home volume kept from an earlier machine is adopted as it is: create_home
+# only copies /etc/skel into a home that does not exist yet.
+- name: Create the dev user
+  ansible.builtin.user:
+    name: "{{ dev_user_name }}"
+    uid: "{{ dev_user_uid }}"
+    group: "{{ dev_user_name }}"
+    groups: "{{ dev_user_groups if dev_user_groups | length > 0 else omit }}"
+    append: true
+    shell: "{{ dev_user_shell }}"
+    create_home: true
+  register: dev_user_account
+
+- name: Allow the dev user passwordless sudo
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible — specsnl.specsops.dev_user
+      {{ dev_user_name }} ALL=(ALL:ALL) NOPASSWD: ALL
+    dest: "{{ dev_user_sudoers_file }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  when: dev_user_sudo_nopasswd | bool
+
+- name: Remove the dev user's sudo rule
+  ansible.builtin.file:
+    path: "{{ dev_user_sudoers_file }}"
+    state: absent
+  when: not (dev_user_sudo_nopasswd | bool)
+
+- name: Authorise the dev user's SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ dev_user_name }}"
+    key: "{{ dev_user_ssh_keys | join('\n') }}"
+    exclusive: "{{ dev_user_ssh_keys_exclusive | bool }}"
+    manage_dir: true
+    state: present
+  when: dev_user_ssh_keys | length > 0
+
+# The release checksum is pinned here rather than read from the release, so a
+# replaced artifact never installs.
+- name: Download the Task package
+  ansible.builtin.get_url:
+    url: "{{ dev_user_task_url }}"
+    dest: "/tmp/{{ dev_user_task_deb }}"
+    checksum: "{{ dev_user_task_checksums[dev_user_arch] }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the Task package
+  ansible.builtin.apt:
+    deb: "/tmp/{{ dev_user_task_deb }}"
+
+# The bare binary only: no tools, no shell activation. Those come from the
+# user's dotfiles.
+- name: Install the mise binary
+  ansible.builtin.get_url:
+    url: "{{ dev_user_mise_url }}"
+    dest: "{{ dev_user_mise_path }}"
+    checksum: "{{ dev_user_mise_checksums[dev_user_arch] }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+# Written even in containers so the drop-in is testable; only applied live
+# where the kernel is actually ours to tune.
+- name: Raise the inotify limits
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: "{{ dev_user_sysctl_file }}"
+    reload: "{{ not (dev_user_in_container | bool) }}"
+    sysctl_set: "{{ not (dev_user_in_container | bool) }}"
+    state: present
+  loop: "{{ dev_user_sysctl | dict2items }}"
+
+# Nothing to validate against without sshd, and the drop-in is ready for when it
+# is installed.
+- name: Check whether sshd is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/sshd
+  register: dev_user_sshd
+
+- name: Ensure sshd_config.d directory exists
+  ansible.builtin.file:
+    path: "{{ dev_user_sshd_dropin_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Allow TCP forwarding over SSH
+  ansible.builtin.template:
+    src: sshd-dev-user.conf.j2
+    dest: "{{ dev_user_sshd_dropin_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "{{ '/usr/sbin/sshd -t -f %s' if dev_user_sshd.stat.exists else omit }}"
+  notify: Reload sshd

@@ -1,0 +1,26 @@
+---
+# Pinned: the image bakes these releases. Bump a version and its checksums
+# together.
+herdr_version: "0.9.5"
+herdr_checksums:
+  x86_64: sha256:14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d
+  aarch64: sha256:17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c
+herdr_release_base_url: https://github.com/herdrdev/herdr/releases/download
+
+# herdr-core (hc) is not on GitHub releases; its builds and their checksums are
+# listed in releases.herdr.dev/core/<version>/manifest.json.
+herdr_core_version: "0.1.22"
+herdr_core_checksums:
+  x86_64: sha256:3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
+  aarch64: sha256:98757985245d45f8d73dd85e68b139b7f167c28488bb89edd9834c3f5a5cf4cf
+herdr_core_release_base_url: https://releases.herdr.dev/core
+
+# The dev_user role's user, so the two cannot drift apart.
+herdr_user: "{{ dev_user_name | default('code') }}"
+
+# herdr and hc terminals keep running after the user's last session ends.
+herdr_linger: true
+
+# Writes [update] version_check = false into the user's herdr config, as the
+# image pins the version. False leaves that file alone.
+herdr_disable_version_check: true

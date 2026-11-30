@@ -1,0 +1,110 @@
+---
+# stat, not a fileglob lookup: lookups run on the controller, which is itself a
+# container here, and would mark every target — real VMs included — as one.
+- name: Stat container marker files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: autostop_container_markers
+  loop:
+    - /.dockerenv
+    - /run/.containerenv
+  when: autostop_in_container is not defined
+
+- name: Detect container environment
+  ansible.builtin.set_fact:
+    autostop_in_container: >-
+      {{ (ansible_facts['virtualization_type'] | default('') in
+          ['docker', 'container', 'containerd', 'podman', 'lxc'])
+         or (autostop_container_markers.results
+             | selectattr('stat.exists') | list | length > 0) }}
+  when: autostop_in_container is not defined
+
+# The script ignores a config it cannot parse, so a bad default would quietly
+# turn autostop off.
+- name: Assert the default mode and hours are valid
+  ansible.builtin.assert:
+    that:
+      - autostop_mode in ['off', 'idle', 'after']
+      - autostop_hours | string is match('^[0-9]+$')
+      - autostop_hours | int >= 1
+      - autostop_hours | int <= 168
+    fail_msg: >-
+      autostop_mode must be off, idle or after (got {{ autostop_mode }}), and
+      autostop_hours a whole number from 1 to 168 (got {{ autostop_hours }}).
+    quiet: true
+
+- name: Look up the autostop user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ autostop_user }}"
+    fail_key: false
+
+- name: Assert the autostop user exists
+  ansible.builtin.assert:
+    that: ansible_facts['getent_passwd'][autostop_user] is not none
+    fail_msg: >-
+      autostop_user ({{ autostop_user }}) does not exist. Run the dev_user role
+      first, or point autostop_user at an existing user.
+    quiet: true
+
+- name: Install jq
+  ansible.builtin.apt:
+    name: jq
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install herdr-autostop
+  ansible.builtin.copy:
+    src: herdr-autostop
+    dest: "{{ autostop_bin }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Ensure the state directory exists
+  ansible.builtin.file:
+    path: "{{ autostop_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# force: false — after the first run the file is the user's, changed through
+# herdr-autostop enable/disable.
+- name: Write the default config when there is none
+  ansible.builtin.template:
+    src: herdr-autostop.conf.j2
+    dest: "{{ autostop_config_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+
+- name: Let the autostop user run herdr-autostop as root
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "{{ autostop_sudoers_file }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Install the herdr-autostop units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - herdr-autostop.service
+    - herdr-autostop.timer
+  register: autostop_units
+
+- name: Enable the herdr-autostop timer
+  ansible.builtin.systemd_service:
+    name: herdr-autostop.timer
+    enabled: true
+    daemon_reload: "{{ autostop_units is changed }}"
+    state: "{{ 'started' if not (autostop_in_container | bool) else omit }}"

@@ -1,0 +1,6 @@
+---
+# Fixed: herdr-autostop reads these paths itself.
+autostop_bin: /usr/local/bin/herdr-autostop
+autostop_config_file: /etc/herdr-autostop.conf
+autostop_state_dir: /var/lib/herdr-autostop
+autostop_sudoers_file: /etc/sudoers.d/herdr-autostop

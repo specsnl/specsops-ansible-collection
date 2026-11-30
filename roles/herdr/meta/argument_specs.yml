@@ -1,0 +1,60 @@
+---
+argument_specs:
+  main:
+    short_description: herdr and herdr-core (hc) for the dev user
+    description: >-
+      Installs the pinned herdr release binary to /usr/local/bin and the pinned
+      herdr-core release to /usr/local/lib/herdr-core/<version>, linked onto the PATH
+      as herdr-core and hc. Both downloads are checked against checksums pinned in
+      the defaults. Enables lingering for herdr_user, so herdr and hc terminals
+      survive logout, and turns off herdr's background version check in that
+      user's config, as the image pins the version.
+    options:
+      herdr_version:
+        type: str
+        default: "0.9.5"
+        description: herdr release to install, without the leading v.
+      herdr_checksums:
+        type: dict
+        description: >-
+          Checksum of the herdr-linux-<arch> binary per architecture (x86_64,
+          aarch64), as sha256:<hex>. Change it together with herdr_version.
+      herdr_release_base_url:
+        type: str
+        default: https://github.com/herdrdev/herdr/releases/download
+        description: Override for a mirror of the herdr GitHub releases.
+      herdr_core_version:
+        type: str
+        default: "0.1.22"
+        description: >-
+          herdr-core (hc) release to install. Keep it at least as new as the hc on
+          the machines that connect to this one.
+      herdr_core_checksums:
+        type: dict
+        description: >-
+          Checksum of the herdr-core-linux-<arch>.tar.gz archive per architecture
+          (x86_64, aarch64), as sha256:<hex>, from the release's manifest.json.
+          Change it together with herdr_core_version.
+      herdr_core_release_base_url:
+        type: str
+        default: https://releases.herdr.dev/core
+        description: Override for a mirror of releases.herdr.dev/core.
+      herdr_user:
+        type: str
+        description: >-
+          User lingering is enabled for and whose herdr config is written. Must
+          already exist. Defaults to dev_user_name, else code.
+      herdr_linger:
+        type: bool
+        default: true
+        description: >-
+          Enable lingering for herdr_user, so its systemd user manager, and with it
+          herdr and hc terminals, keep running after the last session ends. False
+          disables it.
+      herdr_disable_version_check:
+        type: bool
+        default: true
+        description: >-
+          Set version_check = false in the [update] section of
+          ~/.config/herdr/config.toml, leaving every other key alone. False leaves
+          the file untouched.

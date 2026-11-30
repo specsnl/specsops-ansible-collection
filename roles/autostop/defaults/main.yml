@@ -1,0 +1,9 @@
+---
+# Written only when /etc/herdr-autostop.conf does not exist yet, so the user's
+# own choice (herdr-autostop enable/disable) survives every later run.
+autostop_mode: idle
+autostop_hours: 3
+
+# The user whose hc terminals count as activity and who may run herdr-autostop
+# through sudo. The dev_user role's user, so the two cannot drift apart.
+autostop_user: "{{ dev_user_name | default('code') }}"
