@@ -32,17 +32,47 @@ leave it alone.
 
 ```sh
 herdr-autostop status               # mode, current activity, when it powers off
+herdr-autostop status --json        # the same as one JSON object
 herdr-autostop enable --idle 2h     # power off after 2 idle hours
 herdr-autostop enable --after 8h    # power off 8 hours after boot
 herdr-autostop disable              # never power off
 herdr-autostop snooze 1h            # put the power-off back to an hour from now
 ```
 
-`status` needs no privileges. The others write `/etc/herdr-autostop.conf` or the state in
+`status` and `status --json` need no privileges. The others write `/etc/herdr-autostop.conf` or the state in
 `/var/lib/herdr-autostop` and re-run themselves through `sudo`, which the sudoers entry
 allows for `autostop_user` without a password. The entry names this command and nothing
 else, and `sudo` resets the environment, so the paths the script reads cannot be
 redirected. Every argument is checked: hours are whole numbers from 1 to 168.
+
+## JSON status
+
+`herdr-autostop status --json` is for scripts, such as a Herdr mod on a laptop that reads
+it with `hc exec` and toggles with `sudo -n herdr-autostop enable|disable|snooze`. It runs
+as the dev user without sudo and exits 0 in every mode, including with a missing or broken
+config (which counts as `off`; the warning goes to stderr). stdout is one JSON object on
+one line:
+
+```json
+{"version":1,"mode":"idle","hours":3,"activity":null,"deadline":1800010800,"snoozed_until":null,"warned_at":null,"now":1800000000}
+```
+
+These fields are a stable contract. Later versions only add fields; a change to an
+existing one raises `version`. Times are epoch seconds.
+
+| Field           | Type           | Meaning                                                                                                 |
+|-----------------|----------------|---------------------------------------------------------------------------------------------------------|
+| `version`       | number         | Contract version, `1`                                                                                   |
+| `mode`          | string         | `off`, `idle` or `after`                                                                                |
+| `hours`         | number \| null | The limit in hours; `null` when `off`                                                                   |
+| `activity`      | string \| null | In `idle` mode, what keeps the machine up, e.g. `1 terminal session(s)`; `null` when idle or not `idle` |
+| `deadline`      | number \| null | When it powers off; `null` when `off` or while activity holds it up                                     |
+| `snoozed_until` | number \| null | The snooze, while it is in the future                                                                   |
+| `warned_at`     | number \| null | When the power-off warning went out, since the last boot                                                |
+| `now`           | number         | The machine's clock, to compare the times with                                                          |
+
+`deadline` already includes a snooze and the 15 minutes a warning guarantees; the timer
+acts on it within its 5-minute interval. The `activity` text is for display only.
 
 ## What counts as activity
 

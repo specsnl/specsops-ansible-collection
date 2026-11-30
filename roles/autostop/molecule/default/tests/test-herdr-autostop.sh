@@ -80,13 +80,14 @@ run() {
     HERDR_AUTOSTOP_STATE_DIR="$FAKE/state" \
     HERDR_AUTOSTOP_UPTIME_FILE="$FAKE/uptime" \
     HERDR_AUTOSTOP_USER="$(id -un)" \
-    "$SCRIPT" "$@" >"$FAKE/out" 2>&1
+    "$SCRIPT" "$@" >"$FAKE/out" 2>"$FAKE/err"
   RC=$?
 }
 
 fail() {
   echo "  FAIL: $*"
   echo "    output: $(tr '\n' '|' <"$FAKE/out")"
+  echo "    stderr: $(tr '\n' '|' <"$FAKE/err")"
   echo "    calls:  $(tr '\n' '|' <"$FAKE/calls")"
   FAILED=1
 }
@@ -96,6 +97,12 @@ assert_called() { grep -qE -- "$1" "$FAKE/calls" || fail "no call matching /$1/"
 assert_not_called() { ! grep -qE -- "$1" "$FAKE/calls" || fail "unexpected call matching /$1/"; }
 assert_state() { [[ $(cat "$FAKE/state/$1" 2>/dev/null) == "$2" ]] || fail "state $1 is '$(cat "$FAKE/state/$1" 2>/dev/null)', expected '$2'"; }
 assert_no_state() { [[ ! -e $FAKE/state/$1 ]] || fail "state $1 exists"; }
+# stdout must be exactly one JSON object, for which the jq filter holds.
+assert_json() {
+  [[ $(wc -l <"$FAKE/out") -eq 1 ]] || fail "stdout is not one line"
+  jq -e 'type == "object"' "$FAKE/out" >/dev/null 2>&1 || fail "stdout is not a JSON object"
+  jq -e "$1" "$FAKE/out" >/dev/null 2>&1 || fail "JSON does not satisfy: $1"
+}
 assert_conf() { grep -qx -- "$1" "$FAKE/etc/herdr-autostop.conf" || fail "config lacks '$1'"; }
 
 t() {
@@ -410,6 +417,120 @@ test_write_without_permission_reruns_through_sudo() {
   run status
   assert_not_called '^sudo'
   chmod 0755 "$FAKE/state"
+}
+
+test_json_off() {
+  conf off 5
+  echo $((T0 - 100)) >"$FAKE/state/warned-at"
+  run status --json
+  assert_rc 0
+  assert_json '. == {version: 1, mode: "off", hours: null, activity: null, deadline: null, snoozed_until: null, warned_at: null, now: '"$T0"'}'
+}
+
+test_json_without_config_is_off() {
+  run status --json
+  assert_rc 0
+  assert_json '.mode == "off" and .hours == null and .deadline == null'
+}
+
+test_json_broken_config_is_off_with_clean_stdout() {
+  printf 'mode=sometimes\nhours=1\n' >"$FAKE/etc/herdr-autostop.conf"
+  run status --json
+  assert_rc 0
+  assert_json '.mode == "off"'
+  grep -q "ignoring" "$FAKE/err" || fail "no warning on stderr"
+}
+
+test_json_idle_without_activity() {
+  conf idle 3
+  echo "$T0" >"$FAKE/state/last-active"
+  run status --json
+  assert_rc 0
+  assert_json '. == {version: 1, mode: "idle", hours: 3, activity: null, deadline: '"$((T0 + 3 * H))"', snoozed_until: null, warned_at: null, now: '"$T0"'}'
+}
+
+test_json_idle_with_activity() {
+  conf idle 3
+  echo "$T0" >"$FAKE/state/last-active"
+  echo 'code     pts/0        2027-01-15 08:00 (192.0.2.1)' >"$FAKE/who"
+  touch "$FAKE/core"
+  echo '{"terminals":[{"address":"t1","status":"working"}]}' >"$FAKE/hc-ls"
+  run status --json
+  assert_rc 0
+  assert_json '.mode == "idle" and .deadline == null and (.activity | test("1 terminal session")) and (.activity | test("1 working hc terminal"))'
+}
+
+test_json_idle_snoozed() {
+  conf idle 3
+  echo "$T0" >"$FAKE/state/last-active"
+  echo $((T0 + 5 * H)) >"$FAKE/state/snooze-until"
+  run status --json
+  assert_rc 0
+  assert_json '.snoozed_until == '"$((T0 + 5 * H))"' and .deadline == '"$((T0 + 5 * H))"' and .warned_at == null'
+}
+
+test_json_past_snooze_is_null() {
+  conf idle 3
+  echo "$T0" >"$FAKE/state/last-active"
+  echo $((T0 - 60)) >"$FAKE/state/snooze-until"
+  run status --json
+  assert_json '.snoozed_until == null and .deadline == '"$((T0 + 3 * H))"
+}
+
+test_json_idle_warned() {
+  conf idle 3
+  echo "$T0" >"$FAKE/state/last-active"
+  clock $((3 * H))
+  run check
+  assert_called '^wall'
+  local warned=$((T0 + 3 * H))
+  run status --json
+  assert_rc 0
+  assert_json '.warned_at == '"$warned"' and .deadline == '"$((warned + 900))"' and .now == '"$warned"
+}
+
+test_json_warning_from_before_the_boot_is_null() {
+  conf after 8
+  echo $((T0 - 48 * H)) >"$FAKE/state/warned-at"
+  run status --json
+  assert_json '.warned_at == null'
+}
+
+test_json_after_ignores_activity() {
+  conf after 8
+  echo 'code     pts/0        2027-01-15 08:00 (192.0.2.1)' >"$FAKE/who"
+  run status --json
+  assert_rc 0
+  # Booted an hour before T0.
+  assert_json '. == {version: 1, mode: "after", hours: 8, activity: null, deadline: '"$((T0 + 7 * H))"', snoozed_until: null, warned_at: null, now: '"$T0"'}'
+}
+
+test_json_activity_does_not_echo_who_output() {
+  conf idle 3
+  # A count, never the login lines themselves, so nothing from who reaches the JSON.
+  printf 'a "quoted" \\ line\n' >"$FAKE/who"
+  run status --json
+  assert_rc 0
+  assert_json '.activity == "1 terminal session(s)"'
+}
+
+test_json_needs_no_write_access() {
+  conf idle 3
+  echo "$T0" >"$FAKE/state/last-active"
+  chmod 0555 "$FAKE/state" "$FAKE/etc"
+  run status --json
+  assert_rc 0
+  assert_not_called '^sudo'
+  assert_json '.mode == "idle"'
+  chmod 0755 "$FAKE/state" "$FAKE/etc"
+}
+
+test_status_rejects_unknown_arguments() {
+  conf idle 3
+  run status --yaml
+  assert_rc 2
+  run status --json extra
+  assert_rc 2
 }
 
 if [[ $(id -u) -eq 0 ]]; then

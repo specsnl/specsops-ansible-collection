@@ -9,7 +9,8 @@ minor_changes:
     warning goes out through ``wall`` and an hc terminal 15 minutes ahead.
     ``herdr-autostop enable --idle 2h | --after 8h``, ``disable``, ``status`` and
     ``snooze 1h`` change it, through a sudoers entry for exactly this command for
-    ``autostop_user``. The role writes ``/etc/herdr-autostop.conf`` from
+    ``autostop_user``. ``status --json`` prints the same as one JSON object with a
+    documented, versioned set of fields, for scripts such as a Herdr mod, without sudo. The role writes ``/etc/herdr-autostop.conf`` from
     ``autostop_mode`` and ``autostop_hours`` only when it does not exist yet.
 
 trivial:

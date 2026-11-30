@@ -7,6 +7,8 @@ CONF=${HERDR_AUTOSTOP_CONF:-/etc/herdr-autostop.conf}
 STATE_DIR=${HERDR_AUTOSTOP_STATE_DIR:-/var/lib/herdr-autostop}
 UPTIME_FILE=${HERDR_AUTOSTOP_UPTIME_FILE:-/proc/uptime}
 DEV_USER=${HERDR_AUTOSTOP_USER:-${SUDO_USER:-}}
+# Run as the dev user itself, as through hc exec, it reads its own terminals.
+if [[ -z $DEV_USER && $(id -u) -ne 0 ]]; then DEV_USER=$(id -un); fi
 
 WARN_SECONDS=900
 HC_TERMINAL=herdr-autostop
@@ -16,6 +18,7 @@ usage() {
 Usage: herdr-autostop <command>
 
   status                 show the mode and when the machine powers off
+  status --json          the same as one JSON object, for scripts and Herdr mods
   enable --idle <N>h     power off after N hours without SSH, mosh or working hc terminals
   enable --after <N>h    power off N hours after boot
   disable                never power off
@@ -268,33 +271,97 @@ cmd_check() {
   fi
 }
 
-cmd_status() {
-  local t warned snooze
+# Sets ST_* to what status reports: the text and the JSON read the same values.
+# ST_DEADLINE stays empty while the machine is active or the mode is off, and
+# ST_BY_WARNING is 1 when the warning, not the limit, sets the power-off time.
+read_status() {
+  local snooze warned
+  ST_NOW=$(now)
+  ST_ACTIVITY=""
+  ST_DEADLINE=""
+  ST_SNOOZE=""
+  ST_WARNED=""
+  ST_BY_WARNING=0
   load_config
-  t=$(now)
+  [[ $MODE != off ]] || return 0
+  if [[ $MODE == idle ]]; then
+    detect_activity
+    ST_ACTIVITY=$ACTIVITY
+  fi
+  snooze=$(read_state snooze-until)
+  if [[ -n $snooze ]] && ((snooze > ST_NOW)); then ST_SNOOZE=$snooze; fi
+  # A warning from before this boot was never followed by a power-off.
+  warned=$(read_state warned-at)
+  if [[ -n $warned ]] && ((warned >= $(boot_time))); then ST_WARNED=$warned; fi
+  [[ -z $ST_ACTIVITY ]] || return 0
+  compute_deadline
+  ST_DEADLINE=$DEADLINE
+  if [[ -n $ST_WARNED ]] && ((ST_WARNED + WARN_SECONDS > DEADLINE)); then
+    ST_DEADLINE=$((ST_WARNED + WARN_SECONDS))
+    ST_BY_WARNING=1
+  fi
+}
+
+status_text() {
   case $MODE in
     off) echo "mode:     off (never powers off)" ;;
     idle) echo "mode:     idle ${HOURS}h (after ${HOURS} hours without sessions or working hc terminals)" ;;
     after) echo "mode:     after ${HOURS}h (${HOURS} hours after boot)" ;;
   esac
-  [[ $MODE == off ]] && return 0
+  [[ $MODE != off ]] || return 0
   if [[ $MODE == idle ]]; then
-    detect_activity
-    if [[ -n $ACTIVITY ]]; then
-      echo "activity: $ACTIVITY"
+    if [[ -n $ST_ACTIVITY ]]; then
+      echo "activity: $ST_ACTIVITY"
       echo "power-off: not while active, then ${HOURS}h later"
       return 0
     fi
     echo "activity: none"
   fi
-  compute_deadline
-  snooze=$(read_state snooze-until)
-  [[ -n $snooze ]] && ((snooze > t)) && echo "snoozed:  until $(fmt_time "$snooze")"
-  warned=$(read_state warned-at)
-  if [[ -n $warned ]] && ((warned + WARN_SECONDS > DEADLINE)); then
-    echo "power-off: $(fmt_time $((warned + WARN_SECONDS))) (warned)"
+  if [[ -n $ST_SNOOZE ]]; then echo "snoozed:  until $(fmt_time "$ST_SNOOZE")"; fi
+  if ((ST_BY_WARNING)); then
+    echo "power-off: $(fmt_time "$ST_DEADLINE") (warned)"
   else
-    echo "power-off: $(fmt_time "$DEADLINE")"
+    echo "power-off: $(fmt_time "$ST_DEADLINE")"
+  fi
+}
+
+# The contract a Herdr mod reads through hc exec; documented in the role README.
+# Change it only by adding fields, or raise "version".
+status_json() {
+  local hours=null
+  [[ $MODE == off ]] || hours=$HOURS
+  jq -nc \
+    --arg mode "$MODE" \
+    --argjson hours "$hours" \
+    --arg activity "$ST_ACTIVITY" \
+    --arg deadline "$ST_DEADLINE" \
+    --arg snoozed_until "$ST_SNOOZE" \
+    --arg warned_at "$ST_WARNED" \
+    --argjson now "$ST_NOW" \
+    'def epoch: if . == "" then null else tonumber end;
+    {
+      version: 1,
+      mode: $mode,
+      hours: $hours,
+      activity: (if $mode == "idle" and $activity != "" then $activity else null end),
+      deadline: ($deadline | epoch),
+      snoozed_until: ($snoozed_until | epoch),
+      warned_at: ($warned_at | epoch),
+      now: $now
+    }'
+}
+
+cmd_status() {
+  # Sequential, not chained with &&: set -e does not apply inside a function
+  # called on the left of &&.
+  if [[ $# -eq 0 ]]; then
+    read_status
+    status_text
+  elif [[ $# -eq 1 && $1 == --json ]]; then
+    read_status
+    status_json
+  else
+    die "usage: herdr-autostop status [--json]"
   fi
 }
 
