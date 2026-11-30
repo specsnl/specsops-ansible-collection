@@ -355,3 +355,82 @@ releases:
     - netbird-server-role.yml
     - pocket-id-role.yml
     release_date: '2026-10-30'
+  0.9.0:
+    changes:
+      minor_changes:
+      - autostop - new role that installs ``herdr-autostop``, a power-off the user
+        controls, and a systemd timer that runs its check every 5 minutes. In ``idle``
+        mode the machine powers off after N hours without an SSH or mosh session (including
+        the pty-less sessions of VS Code and Zed, but not the connection hc on another
+        machine keeps open) and without a working local hc terminal; in ``after``
+        mode N hours after boot. A warning goes out through ``wall`` and an hc terminal
+        15 minutes ahead. ``herdr-autostop enable --idle 2h | --after 8h``, ``disable``,
+        ``status`` and ``snooze 1h`` change it, through a sudoers entry for exactly
+        this command for ``autostop_user``. ``status --json`` prints the same as one
+        JSON object with a documented, versioned set of fields, for scripts such as
+        a Herdr mod, without sudo. The role writes ``/etc/herdr-autostop.conf`` from
+        ``autostop_mode`` and ``autostop_hours`` only when it does not exist yet.
+      - chezmoi - new role that installs a pinned chezmoi release ``.deb`` (``chezmoi_version``,
+        checked against the release's checksums file) and ships a ``chezmoi-update``
+        systemd user service and timer in ``/etc/systemd/user``. With ``chezmoi_repo``
+        set it runs ``chezmoi init --apply`` as ``chezmoi_user`` (``dev_user_name``,
+        else ``code``) on the first run and enables the timer for that user, which
+        runs ``chezmoi update`` on ``chezmoi_update_interval`` (``hourly``). Without
+        ``chezmoi_repo`` the user's home is left untouched.
+      - cleanup - ``cleanup_state_paths`` now also deletes ``/var/lib/tailscale``
+        by default, with the Tailscale client's machine key and log ID, as a second
+        guard next to ``tailscale_client`` against baking a Tailscale identity into
+        an image.
+      - 'dev_user - new role for the one interactive user of a thin dev host: ``code``
+        with a fixed UID and GID of ``2000`` (``dev_user_uid``, ``dev_user_gid``),
+        so a kept home volume stays owned correctly, zsh, passwordless sudo through
+        a validated ``/etc/sudoers.d/dev-user``, and the ``docker`` group. Groups
+        in ``dev_user_groups`` must already exist; the role fails before changing
+        anything when one does not. ``dev_user_ssh_keys`` is set at runtime. It installs
+        the host basics, Task as a pinned release ``.deb`` and the bare mise binary,
+        both checked against per-architecture checksums pinned in the defaults, raises
+        the inotify limits in ``/etc/sysctl.d/60-dev-user.conf`` and sets ``AllowTcpForwarding
+        yes`` in ``/etc/ssh/sshd_config.d/00-dev-user.conf``, which sorts before the
+        hardening role''s drop-in. No project runtimes are installed.'
+      - docker - new role that installs Docker CE, containerd and the buildx and compose
+        plugins from ``download.docker.com`` for dev hosts whose projects bring their
+        toolchains as containers. The signing key is only accepted when it matches
+        ``docker_repo_key_checksum``, and the repository is signed by that key file
+        alone. ``/etc/docker/daemon.json`` sets json-file log rotation (``docker_log_max_size``,
+        ``docker_log_max_file``), with ``docker_daemon_options`` merged over it, and
+        ``docker_users`` adds existing users to the ``docker`` group. Molecule runs
+        the ``podman`` role first to check that both runtimes install side by side.
+      - herdr - new role that installs the pinned ``herdr`` release binary (``herdr_version``)
+        to ``/usr/local/bin`` and the pinned herdr-core release (``herdr_core_version``)
+        from ``releases.herdr.dev/core``, linked onto the PATH as ``herdr-core`` and
+        ``hc``. Both downloads are checked against per-architecture checksums pinned
+        in the defaults. The role enables lingering for ``herdr_user`` (``dev_user_name``,
+        else ``code``), so herdr and hc terminals survive logout, and sets ``version_check
+        = false`` in the ``[update]`` section of that user's ``~/.config/herdr/config.toml``,
+        leaving the rest of the file alone.
+      - 'tailscale_client - new role that installs the Tailscale client from ``pkgs.tailscale.com``,
+        pinned at ``tailscale_client_version`` with an apt preference. Without ``tailscale_client_auth_key``
+        the client is left inert for an image: ``tailscaled`` is stopped and disabled
+        and ``/var/lib/tailscale``, with the machine key in ``tailscaled.state`` and
+        the log ID, is deleted. With a key the node logs in once with ``tailscale_client_hostname``,
+        ``tailscale_client_tags`` and optional Tailscale SSH, and Tailscale''s own
+        updater is turned off so the pin decides. ``tailscale_client_port`` (``41641``)
+        is opened in ufw.'
+      release_summary: Feature release with six new roles for herdr machines, remote
+        dev VMs on a thin host. ``dev_user`` creates the ``code`` user with Task and
+        mise, ``docker`` installs Docker CE, and ``herdr`` installs the pinned herdr
+        and herdr-core (``hc``) with terminals that survive logout. ``autostop`` powers
+        an idle box off, controlled by the user, and ``herdr-autostop status --json``
+        reports its state. ``tailscale_client`` joins a host to a tailnet, inert in
+        an image, and ``chezmoi`` applies a dotfiles repo for the dev user. ``cleanup``
+        now also deletes the Tailscale client's state.
+    fragments:
+    - 0.9.0.yml
+    - autostop-role.yml
+    - chezmoi-role.yml
+    - cleanup-tailscale-state.yml
+    - dev-user-role.yml
+    - docker-role.yml
+    - herdr-role.yml
+    - tailscale-client-role.yml
+    release_date: '2026-11-30'

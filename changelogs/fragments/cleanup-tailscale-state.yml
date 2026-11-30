@@ -1,6 +1,0 @@
----
-minor_changes:
-  - >-
-    cleanup - ``cleanup_state_paths`` now also deletes ``/var/lib/tailscale`` by default,
-    with the Tailscale client's machine key and log ID, as a second guard next to
-    ``tailscale_client`` against baking a Tailscale identity into an image.
