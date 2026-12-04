@@ -19,7 +19,7 @@
              | selectattr('stat.exists') | list | length > 0) }}
   when: autostop_in_container is not defined
 
-# The script ignores a config it cannot parse, so a bad default would quietly
+# herdr-autostop ignores a config it cannot parse, so a bad default would quietly
 # turn autostop off.
 - name: Assert the default mode and hours are valid
   ansible.builtin.assert:
@@ -47,20 +47,66 @@
       first, or point autostop_user at an existing user.
     quiet: true
 
-- name: Install jq
-  ansible.builtin.apt:
-    name: jq
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
+- name: Assert the architecture maps to a release artifact
+  ansible.builtin.assert:
+    that: autostop_arch in autostop_checksums
+    fail_msg: >-
+      No pinned herdr-autostop build for {{ autostop_arch }} — this role installs
+      the x86_64 and aarch64 releases.
+    quiet: true
 
-- name: Install herdr-autostop
-  ansible.builtin.copy:
-    src: herdr-autostop
-    dest: "{{ autostop_bin }}"
-    owner: root
-    group: root
-    mode: "0755"
+# A re-run with the pinned version installed downloads nothing. The bash script
+# of earlier releases has no version command, so it is replaced.
+- name: Read the installed herdr-autostop version
+  ansible.builtin.command:
+    argv: ["{{ autostop_bin }}", version, --dont-prettify]
+  register: autostop_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install the pinned herdr-autostop release
+  when: autostop_installed.stdout | default('') != autostop_version
+  block:
+    # The checksum is pinned here rather than read from the release, so a
+    # replaced artifact never installs.
+    - name: Download the herdr-autostop archive
+      ansible.builtin.get_url:
+        url: "{{ autostop_url }}"
+        dest: "{{ autostop_download_dir }}.tar.gz"
+        checksum: "{{ autostop_checksums[autostop_arch] }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Ensure the unpack directory exists
+      ansible.builtin.file:
+        path: "{{ autostop_download_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Unpack herdr-autostop
+      ansible.builtin.unarchive:
+        src: "{{ autostop_download_dir }}.tar.gz"
+        dest: "{{ autostop_download_dir }}"
+        remote_src: true
+        include:
+          - herdr-autostop
+        owner: root
+        group: root
+
+    # A copy, not an unpack in place: it replaces the binary in one rename, so a
+    # check the timer starts meanwhile runs the old or the new one, never half.
+    - name: Install herdr-autostop
+      ansible.builtin.copy:
+        src: "{{ autostop_download_dir }}/herdr-autostop"
+        dest: "{{ autostop_bin }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
 
 - name: Ensure the state directory exists
   ansible.builtin.file:

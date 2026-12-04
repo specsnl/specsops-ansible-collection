@@ -3,30 +3,31 @@
   hosts: all
   become: true
   tasks:
-    - name: Copy the unit tests
-      ansible.builtin.copy:
-        src: "{{ playbook_dir }}/tests/test-herdr-autostop.sh"
-        dest: /home/code/test-herdr-autostop.sh
-        owner: code
-        group: code
-        mode: "0644"
-
-    # Against the installed script, as a user other than root. /tmp is a noexec
-    # tmpfs here, and the fakes have to run.
-    - name: Run the unit tests
+    # The unit tests live with the binary, in specsnl/herdr-autostop.
+    - name: Read the herdr-autostop version as the dev user
       ansible.builtin.command:
-        argv: [su, code, --command, "TMPDIR=/home/code bash /home/code/test-herdr-autostop.sh /usr/local/bin/herdr-autostop"]
-      register: autostop_unit_tests
+        argv: [su, --login, code, --command, "herdr-autostop version --dont-prettify"]
+      register: autostop_version_out
       changed_when: false
-      failed_when: false
 
-    - name: Assert the unit tests pass
+    - name: Assert the pinned release replaced the script
+      ansible.builtin.assert:
+        that: autostop_version_out.stdout == '0.1.0'
+        fail_msg: "herdr-autostop version gave {{ autostop_version_out.stdout }}"
+
+    - name: Stat the installed binary
+      ansible.builtin.stat:
+        path: /usr/local/bin/herdr-autostop
+      register: autostop_binary
+
+    - name: Assert the binary belongs to root
       ansible.builtin.assert:
         that:
-          - autostop_unit_tests.rc == 0
-          - autostop_unit_tests.stdout is search('^[0-9]+/[0-9]+ passed$', multiline=true)
-          - autostop_unit_tests.stdout is not search('^FAIL ', multiline=true)
-        fail_msg: "{{ autostop_unit_tests.stdout_lines + autostop_unit_tests.stderr_lines }}"
+          - autostop_binary.stat.pw_name == 'root'
+          - autostop_binary.stat.mode == '0755'
+          - not autostop_binary.stat.wgrp
+          - not autostop_binary.stat.woth
+        fail_msg: "{{ autostop_binary.stat.pw_name }} {{ autostop_binary.stat.mode }}"
 
     - name: Check whether the timer is enabled
       ansible.builtin.command: systemctl is-enabled herdr-autostop.timer
@@ -120,7 +121,7 @@
           - (autostop_json_default.stdout | from_json).warned_at is none
         fail_msg: "{{ autostop_json_default.stdout }}"
 
-    # Without sudo: the script re-runs itself through the sudoers entry.
+    # Without sudo: herdr-autostop re-runs itself through the sudoers entry.
     - name: Change the mode as the dev user
       ansible.builtin.command:
         argv: [su, code, --command, "herdr-autostop enable --after 8h"]

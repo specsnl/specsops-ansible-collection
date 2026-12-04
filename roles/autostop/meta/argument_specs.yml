@@ -3,14 +3,29 @@ argument_specs:
   main:
     short_description: herdr-autostop, a user-controlled power-off
     description: >-
-      Installs /usr/local/bin/herdr-autostop and a systemd timer that runs its check
-      every 5 minutes. The check powers the machine off after a number of hours
+      Installs the pinned herdr-autostop release binary to /usr/local/bin, checked
+      against a checksum pinned in the defaults, and a systemd timer that runs its
+      check every 5 minutes. The check powers the machine off after a number of hours
       without SSH or mosh sessions and working hc terminals (idle), or a number of
       hours after boot (after), with a warning through wall and hc 15 minutes
       ahead. Writes /etc/herdr-autostop.conf from the defaults only when it does
       not exist yet, and lets autostop_user run exactly this command as root
       through sudo, so the user's own choice survives later runs.
     options:
+      autostop_version:
+        type: str
+        default: "0.1.0"
+        description: herdr-autostop release to install, without the leading v.
+      autostop_checksums:
+        type: dict
+        description: >-
+          Checksum of the herdr-autostop_linux_<arch>.tar.gz archive per architecture
+          (x86_64, aarch64), as sha256:<hex>, from the release's checksums.txt. Change
+          it together with autostop_version.
+      autostop_release_base_url:
+        type: str
+        default: https://github.com/specsnl/herdr-autostop/releases/download
+        description: Override for a mirror of the herdr-autostop GitHub releases.
       autostop_mode:
         type: str
         default: idle

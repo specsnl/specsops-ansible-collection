@@ -1,0 +1,14 @@
+---
+minor_changes:
+  - >-
+    autostop - installs the pinned `herdr-autostop <https://github.com/specsnl/herdr-autostop>`__
+    release binary (``autostop_version``, ``0.1.0``) instead of the bash script, checked
+    against per-architecture checksums pinned in ``autostop_checksums``. The Go port keeps the
+    script's modes, files, commands, output and ``status --json`` contract, and replaces an
+    installed script on the next run. A run with the pinned version installed downloads
+    nothing. The role no longer installs ``jq``.
+
+trivial:
+  - >-
+    autostop - the bash unit tests moved to specsnl/herdr-autostop, as Go tests; Molecule
+    now checks the installed release and the upgrade from the script.
