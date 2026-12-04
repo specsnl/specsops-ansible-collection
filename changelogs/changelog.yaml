@@ -434,3 +434,22 @@ releases:
     - herdr-role.yml
     - tailscale-client-role.yml
     release_date: '2026-11-30'
+  0.10.0:
+    changes:
+      minor_changes:
+      - autostop - installs the pinned `herdr-autostop <https://github.com/specsnl/herdr-autostop>`__
+        release binary (``autostop_version``, ``0.1.0``) instead of the bash script,
+        checked against per-architecture checksums pinned in ``autostop_checksums``.
+        The Go port keeps the script's modes, files, commands, output and ``status
+        --json`` contract, and replaces an installed script on the next run. A run
+        with the pinned version installed downloads nothing. The role no longer installs
+        ``jq``.
+      release_summary: 'Minor release: ``autostop`` installs ``herdr-autostop`` as
+        the pinned release binary of its Go port, `specsnl/herdr-autostop <https://github.com/specsnl/herdr-autostop>`__
+        ``0.1.0``, instead of the bash script. The modes, files, commands, output
+        and the ``status --json`` contract stay the same, and the next run replaces
+        an installed script.'
+    fragments:
+    - 0.10.0.yml
+    - autostop-go-binary.yml
+    release_date: '2026-12-04'
