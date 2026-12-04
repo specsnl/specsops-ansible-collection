@@ -24,3 +24,10 @@ herdr_linger: true
 # Writes [update] version_check = false into the user's herdr config, as the
 # image pins the version. False leaves that file alone.
 herdr_disable_version_check: true
+
+# herdr-core belongs to herdr_user, in ~/.local/bin, where hc updates itself: the
+# Herdr app or `hc machine update` moves a running box forward with the laptop,
+# terminals kept. The pinned release above is its floor, seeded at every boot.
+# False links the pinned release itself, which nothing on the box can update; set
+# it on a new host, as true leaves the user's copy and the seed unit behind.
+herdr_core_user_install: true

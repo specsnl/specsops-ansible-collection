@@ -7,3 +7,6 @@ herdr_core_url: "{{ herdr_core_release_base_url }}/{{ herdr_core_version }}/{{ h
 herdr_bin_dir: /usr/local/bin
 # One directory per version: a core started from an older one keeps its binary.
 herdr_core_dir: "/usr/local/lib/herdr-core/{{ herdr_core_version }}"
+
+# Raises the user's herdr-core to the pinned release, at boot and on every run.
+herdr_core_seed: /usr/local/libexec/herdr-core-seed

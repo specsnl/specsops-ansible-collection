@@ -4,8 +4,9 @@ argument_specs:
     short_description: herdr and herdr-core (hc) for the dev user
     description: >-
       Installs the pinned herdr release binary to /usr/local/bin and the pinned
-      herdr-core release to /usr/local/lib/herdr-core/<version>, linked onto the PATH
-      as herdr-core and hc. Both downloads are checked against checksums pinned in
+      herdr-core release to /usr/local/lib/herdr-core/<version>, as the seed of
+      herdr_user's ~/.local/bin/herdr-core, which herdr-core and hc on the PATH link
+      to and hc updates itself. Both downloads are checked against checksums pinned in
       the defaults. Enables lingering for herdr_user, so herdr and hc terminals
       survive logout, and turns off herdr's background version check in that
       user's config, as the image pins the version.
@@ -58,3 +59,12 @@ argument_specs:
           Set version_check = false in the [update] section of
           ~/.config/herdr/config.toml, leaving every other key alone. False leaves
           the file untouched.
+      herdr_core_user_install:
+        type: bool
+        default: true
+        description: >-
+          herdr-core belongs to herdr_user in ~/.local/bin, where hc updates itself,
+          so the Herdr app or hc machine update moves the box forward with the
+          laptop. /usr/local/bin/herdr-core and hc link to that copy, and
+          herdr-core-seed.service makes it at least herdr_core_version at every boot.
+          False links the pinned release, which nothing on the box can update.

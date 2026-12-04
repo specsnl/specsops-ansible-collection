@@ -1,0 +1,14 @@
+# Managed by Ansible — specsnl.specsops.herdr
+[Unit]
+Description=Raise {{ herdr_user }}'s herdr-core to the pinned release
+# After a home volume is mounted, so the copy lands in the home that stays.
+RequiresMountsFor={{ herdr_user_home }}
+
+[Service]
+Type=oneshot
+User={{ herdr_user }}
+Environment=XDG_RUNTIME_DIR=/run/user/{{ herdr_user_uid }}
+ExecStart={{ herdr_core_seed }}
+
+[Install]
+WantedBy=multi-user.target
