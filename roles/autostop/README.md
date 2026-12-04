@@ -4,17 +4,22 @@
 UpCloud Cloud Native plans a stopped server bills no CPU or RAM, so a forgotten box
 should switch itself off. A guest power-off leaves the UpCloud server `stopped`.
 
-The role installs `/usr/local/bin/herdr-autostop` and a systemd timer that runs its
-check every 5 minutes, writes the default mode once, and lets the dev user run exactly
-this command as root through sudo.
+The role installs the pinned [herdr-autostop](https://github.com/specsnl/herdr-autostop)
+release binary to `/usr/local/bin/herdr-autostop` and a systemd timer that runs its check
+every 5 minutes, writes the default mode once, and lets the dev user run exactly this
+command as root through sudo. The command's own documentation and tests are in that
+repository.
 
 ## Variables
 
-| Variable         | Default                                  | Description                                                        |
-|------------------|------------------------------------------|--------------------------------------------------------------------|
-| `autostop_mode`  | `idle`                                   | Mode of a new config: `off`, `idle` or `after`                     |
-| `autostop_hours` | `3`                                      | Hours of a new config, 1–168                                       |
-| `autostop_user`  | `{{ dev_user_name \| default('code') }}` | User whose hc terminals count, and who may run the command as root |
+| Variable                    | Default                                                       | Description                                                                  |
+|-----------------------------|---------------------------------------------------------------|------------------------------------------------------------------------------|
+| `autostop_version`          | `0.1.0`                                                       | herdr-autostop release to install                                            |
+| `autostop_checksums`        | see `defaults/main.yml`                                       | `sha256:<hex>` of the release archive per architecture (`x86_64`, `aarch64`) |
+| `autostop_release_base_url` | `https://github.com/specsnl/herdr-autostop/releases/download` | Override for a mirror of the releases                                        |
+| `autostop_mode`             | `idle`                                                        | Mode of a new config: `off`, `idle` or `after`                               |
+| `autostop_hours`            | `3`                                                           | Hours of a new config, 1–168                                                 |
+| `autostop_user`             | `{{ dev_user_name \| default('code') }}`                      | User whose hc terminals count, and who may run the command as root           |
 
 `autostop_mode` and `autostop_hours` only seed `/etc/herdr-autostop.conf`: the file is
 written with `force: false`, so once it exists it belongs to the user and later runs
@@ -42,7 +47,7 @@ herdr-autostop snooze 1h            # put the power-off back to an hour from now
 `status` and `status --json` need no privileges. The others write `/etc/herdr-autostop.conf` or the state in
 `/var/lib/herdr-autostop` and re-run themselves through `sudo`, which the sudoers entry
 allows for `autostop_user` without a password. The entry names this command and nothing
-else, and `sudo` resets the environment, so the paths the script reads cannot be
+else, and `sudo` resets the environment, so the paths the command reads cannot be
 redirected. Every argument is checked: hours are whole numbers from 1 to 168.
 
 ## JSON status
@@ -57,8 +62,9 @@ one line:
 {"version":1,"mode":"idle","hours":3,"activity":null,"deadline":1800010800,"snoozed_until":null,"warned_at":null,"now":1800000000}
 ```
 
-These fields are a stable contract. Later versions only add fields; a change to an
-existing one raises `version`. Times are epoch seconds.
+These fields are a stable contract, exported for Go readers as the package
+`github.com/specsnl/herdr-autostop/status`. Later versions only add fields; a change to
+an existing one raises `version`. Times are epoch seconds.
 
 | Field           | Type           | Meaning                                                                                                 |
 |-----------------|----------------|---------------------------------------------------------------------------------------------------------|
@@ -108,25 +114,29 @@ cancel it.
 
 | Path                                       | Content                                                             |
 |--------------------------------------------|---------------------------------------------------------------------|
-| `/usr/local/bin/herdr-autostop`            | the script                                                          |
+| `/usr/local/bin/herdr-autostop`            | the binary, from the pinned release                                 |
 | `/etc/herdr-autostop.conf`                 | `mode=` and `hours=`; written once by the role, then by the command |
 | `/var/lib/herdr-autostop/`                 | `last-active`, `snooze-until`, `warned-at` (epoch seconds)          |
 | `/etc/systemd/system/herdr-autostop.timer` | `OnBootSec=5min`, `OnUnitActiveSec=5min`                            |
 | `/etc/sudoers.d/herdr-autostop`            | `<user> ALL=(root) NOPASSWD: /usr/local/bin/herdr-autostop`         |
 
-A config the script cannot parse counts as `off`, so the machine is never powered off
+A config the command cannot parse counts as `off`, so the machine is never powered off
 because of a broken file. State from before the last boot is ignored.
+
+## Releases
+
+The archive is downloaded from the GitHub release and checked against the checksum
+pinned in `autostop_checksums`, so a replaced artifact never installs. To move to a new
+release, change `autostop_version` and both checksums together, from the release's
+`checksums.txt`. A run with the pinned version installed downloads nothing; any other
+binary at the path, such as the bash script of collection 0.9.0, is replaced.
 
 ## Tests
 
-`molecule/default/tests/test-herdr-autostop.sh` tests the script's decisions with a fake
-clock and fake `who`, `ps`, `pgrep`, `hc ls`, `wall`, `systemctl` and `sudo` on `PATH`.
-Molecule runs it against the installed script; it also runs on its own, as a user other
-than root:
-
-```sh
-bash roles/autostop/molecule/default/tests/test-herdr-autostop.sh roles/autostop/files/herdr-autostop
-```
+The command's tests, among them the ones of the earlier bash script, live in
+[specsnl/herdr-autostop](https://github.com/specsnl/herdr-autostop). Molecule checks the
+installed release: the version, replacing an earlier script, the timer, the sudoers
+entry, `status --json`, and `enable`, `snooze` and `disable` through `sudo -n`.
 
 ## Containers
 

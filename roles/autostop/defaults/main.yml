@@ -1,4 +1,12 @@
 ---
+# Pinned: the image bakes this release. Bump the version and its checksums
+# together, from the release's checksums.txt.
+autostop_version: "0.1.0"
+autostop_checksums:
+  x86_64: sha256:c3abb4c1a26e8ec213be27f5d3d0e95c99de88f4dca3847e5f7d81a21e2b8a9b
+  aarch64: sha256:21cc7726d7700d8b91d90ac7f08334067006b6f3d9d9a0da5a98e6bf2bccfcd2
+autostop_release_base_url: https://github.com/specsnl/herdr-autostop/releases/download
+
 # Written only when /etc/herdr-autostop.conf does not exist yet, so the user's
 # own choice (herdr-autostop enable/disable) survives every later run.
 autostop_mode: idle

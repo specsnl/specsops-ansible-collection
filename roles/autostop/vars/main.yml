@@ -4,3 +4,9 @@ autostop_bin: /usr/local/bin/herdr-autostop
 autostop_config_file: /etc/herdr-autostop.conf
 autostop_state_dir: /var/lib/herdr-autostop
 autostop_sudoers_file: /etc/sudoers.d/herdr-autostop
+
+autostop_arch: "{{ ansible_facts['architecture'] }}"
+# The release names its archives by Go's architecture names.
+autostop_goarch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[autostop_arch] | default(autostop_arch) }}"
+autostop_url: "{{ autostop_release_base_url }}/v{{ autostop_version }}/herdr-autostop_linux_{{ autostop_goarch }}.tar.gz"
+autostop_download_dir: "/tmp/herdr-autostop-{{ autostop_version }}"

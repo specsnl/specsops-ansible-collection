@@ -17,3 +17,16 @@
         name: sudo
         state: present
         update_cache: true
+
+    # What the 0.9.0 role left: the bash script, which has no version command.
+    # Converge has to replace it with the pinned release.
+    - name: Install a stand-in for the herdr-autostop script
+      ansible.builtin.copy:
+        content: |
+          #!/bin/bash
+          echo "Usage: herdr-autostop <command>" >&2
+          exit 2
+        dest: /usr/local/bin/herdr-autostop
+        owner: root
+        group: root
+        mode: "0755"
