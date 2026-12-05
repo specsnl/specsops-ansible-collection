@@ -1,0 +1,27 @@
+#!/bin/sh
+# Managed by Ansible — specsnl.specsops.herdr
+# Makes the user's herdr-core, which hc updates itself, at least the release this
+# image pins. A newer one stays: the box follows the laptop, never back.
+set -eu
+seed={{ herdr_core_dir }}/herdr-core
+bin=$HOME/.local/bin
+want=$("$seed" --version)
+want=${want#hc }
+if have=$("$bin/herdr-core" --version 2>/dev/null) &&
+  [ "$(printf '%s\n%s\n' "${have#hc }" "$want" | sort -V | head -n 1)" = "$want" ]; then
+  echo "kept herdr-core ${have#hc }, pinned $want"
+  exit 0
+fi
+if [ -n "${have:-}" ] && pgrep -u "$(id -u)" -x herdr-core >/dev/null; then
+  # hc's own swap: the running core restarts with its terminals kept.
+  "$bin/herdr-core" update --from "$seed" >/dev/null
+else
+  # No core to restart, and hc update would start one; or no hc to run.
+  mkdir -p "$bin"
+  cp "$seed" "$bin/.herdr-core.new"
+  chmod 755 "$bin/.herdr-core.new"
+  mv -f "$bin/.herdr-core.new" "$bin/herdr-core"
+fi
+echo "seeded herdr-core $want"
+# As hc's own installer: hc beside it, unless there is one.
+[ -e "$bin/hc" ] || [ -L "$bin/hc" ] || ln -s herdr-core "$bin/hc"

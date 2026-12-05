@@ -1,0 +1,12 @@
+---
+minor_changes:
+  - >-
+    herdr - herdr-core now belongs to ``herdr_user``, in ``~/.local/bin``, where hc updates
+    itself, so a running box follows the laptop: the Herdr app or ``hc machine update``
+    updates it in place, terminals kept, without a new image. ``/usr/local/bin/herdr-core``
+    and ``hc`` link to that copy, so the laptop's ``herdr-core connect``, ``hc`` on the box
+    and herdr-autostop all reach it, whatever the dotfiles do with the PATH. The pinned
+    release in ``/usr/local/lib/herdr-core/<version>`` is its floor:
+    ``herdr-core-seed.service`` installs it at boot when the copy is missing and swaps it
+    in when the copy is older, and keeps a newer one. ``herdr_core_user_install: false``
+    keeps the pinned release on the PATH instead.

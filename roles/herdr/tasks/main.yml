@@ -25,6 +25,7 @@
 
 - name: Read the herdr user's home
   ansible.builtin.set_fact:
+    herdr_user_uid: "{{ ansible_facts['getent_passwd'][herdr_user][1] }}"
     herdr_user_gid: "{{ ansible_facts['getent_passwd'][herdr_user][2] }}"
     herdr_user_home: "{{ ansible_facts['getent_passwd'][herdr_user][4] }}"
 
@@ -75,8 +76,52 @@
     group: root
   when: not herdr_core_binary.stat.exists
 
+- name: Install the herdr-core seed
+  ansible.builtin.template:
+    src: herdr-core-seed.j2
+    dest: "{{ herdr_core_seed }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: herdr_core_user_install | bool
+
+# At boot, after a home volume is mounted: a new home, or a home from an older
+# image, gets at least the pinned release.
+- name: Install the herdr-core seed unit
+  ansible.builtin.template:
+    src: herdr-core-seed.service.j2
+    dest: /etc/systemd/system/herdr-core-seed.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: herdr_core_seed_unit
+  when: herdr_core_user_install | bool
+
+- name: Enable the herdr-core seed unit
+  ansible.builtin.systemd_service:
+    name: herdr-core-seed.service
+    enabled: true
+    daemon_reload: "{{ herdr_core_seed_unit is changed }}"
+  when: herdr_core_user_install | bool
+
+# Directly rather than through the unit, so it also runs in an image build.
+- name: Seed the herdr user's herdr-core
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - --user={{ herdr_user }}
+      - --
+      - env
+      - HOME={{ herdr_user_home }}
+      - XDG_RUNTIME_DIR=/run/user/{{ herdr_user_uid }}
+      - "{{ herdr_core_seed }}"
+  register: herdr_core_seeded
+  changed_when: herdr_core_seeded.stdout is not search('^kept ')
+  when: herdr_core_user_install | bool
+
 # On PATH as herdr-core, which is what hc on another machine looks for over
-# SSH, and as hc.
+# SSH, and as hc, for every route to reach the same core: the user's copy, or
+# the pinned release without herdr_core_user_install.
 - name: Link herdr-core and hc onto the PATH
   ansible.builtin.file:
     src: "{{ item.src }}"
@@ -84,7 +129,8 @@
     state: link
     force: true
   loop:
-    - { src: "{{ herdr_core_dir }}/herdr-core", dest: herdr-core }
+    - src: "{{ (herdr_user_home ~ '/.local/bin/herdr-core') if herdr_core_user_install | bool else (herdr_core_dir ~ '/herdr-core') }}"
+      dest: herdr-core
     - { src: herdr-core, dest: hc }
   loop_control:
     label: "{{ item.dest }}"

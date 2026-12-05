@@ -34,3 +34,36 @@
         owner: code
         group: code
         mode: "0600"
+
+    # A home from an older image: the role raises it to the pinned release.
+    - name: Create the user's ~/.local/bin
+      ansible.builtin.file:
+        path: "/home/code/{{ item }}"
+        state: directory
+        owner: code
+        group: code
+        mode: "0755"
+      loop:
+        - .local
+        - .local/bin
+
+    - name: Download herdr-core 0.1.21
+      ansible.builtin.get_url:
+        url: "https://releases.herdr.dev/core/0.1.21/herdr-core-linux-{{ ansible_facts['architecture'] }}.tar.gz"
+        dest: /tmp/herdr-core-0.1.21.tar.gz
+        checksum: "{{ checksums[ansible_facts['architecture']] }}"
+        mode: "0644"
+      vars:
+        checksums:
+          x86_64: sha256:78424755c10a40dde38a0bdb55c20ac19706e9ae05ed68fc2acf1fcff0d941c1
+          aarch64: sha256:e844a2bfab48a226097679d076bc83042fe57fccef5387ef802e5b24e78b529a
+
+    - name: Put herdr-core 0.1.21 in the user's ~/.local/bin
+      ansible.builtin.unarchive:
+        src: /tmp/herdr-core-0.1.21.tar.gz
+        dest: /home/code/.local/bin
+        remote_src: true
+        include:
+          - herdr-core
+        owner: code
+        group: code
