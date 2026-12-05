@@ -1,5 +1,0 @@
----
-minor_changes:
-  - >-
-    herdr - pins herdr-core ``0.1.23`` (was ``0.1.22``), the floor the seed raises the dev
-    user's copy to.
