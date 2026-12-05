@@ -1,8 +1,22 @@
 ========================================================
-specsnl.specsops Collection Changelog 0.10 Release Notes
+specsnl.specsops Collection Changelog 0.11 Release Notes
 ========================================================
 
 .. contents:: Topics
+
+v0.11.0
+=======
+
+Release Summary
+---------------
+
+Minor release: on herdr machines, herdr-core now belongs to the dev user, so a running box follows the laptop's hc. The Herdr app or ``hc machine update`` updates it in place, terminals kept, without a new image. The ``herdr`` role pins herdr-core ``0.1.23`` as the floor that ``herdr-core-seed.service`` raises the user's copy to at every boot.
+
+Minor Changes
+-------------
+
+- herdr - herdr-core now belongs to ``herdr_user``, in ``~/.local/bin``, where hc updates itself, so a running box follows the laptop: the Herdr app or ``hc machine update`` updates it in place, terminals kept, without a new image. ``/usr/local/bin/herdr-core`` and ``hc`` link to that copy, so the laptop's ``herdr-core connect``, ``hc`` on the box and herdr-autostop all reach it, whatever the dotfiles do with the PATH. The pinned release in ``/usr/local/lib/herdr-core/<version>`` is its floor: ``herdr-core-seed.service`` installs it at boot when the copy is missing and swaps it in when the copy is older, and keeps a newer one. ``herdr_core_user_install: false`` keeps the pinned release on the PATH instead.
+- herdr - pins herdr-core ``0.1.23`` (was ``0.1.22``), the floor the seed raises the dev user's copy to.
 
 v0.10.0
 =======
