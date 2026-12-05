@@ -15,7 +15,7 @@ background version check, as the image pins the version.
 | `herdr_version`               | `0.9.5`                                               | herdr release, without the leading `v`                                                    |
 | `herdr_checksums`             | `{x86_64: sha256:…, aarch64: sha256:…}`               | Checksum of the `herdr-linux-<arch>` binary                                               |
 | `herdr_release_base_url`      | `https://github.com/herdrdev/herdr/releases/download` | Override for a mirror of the herdr releases                                               |
-| `herdr_core_version`          | `0.1.22`                                              | herdr-core (`hc`) release                                                                 |
+| `herdr_core_version`          | `0.1.23`                                              | herdr-core (`hc`) release                                                                 |
 | `herdr_core_checksums`        | `{x86_64: sha256:…, aarch64: sha256:…}`               | Checksum of the `herdr-core-linux-<arch>.tar.gz` archive                                  |
 | `herdr_core_release_base_url` | `https://releases.herdr.dev/core`                     | Override for a mirror of the herdr-core releases                                          |
 | `herdr_user`                  | `{{ dev_user_name \| default('code') }}`              | User that lingers and whose herdr config is written                                       |

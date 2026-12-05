@@ -18,8 +18,8 @@
       ansible.builtin.assert:
         that:
           - herdr_versions.results[0].stdout is search(' 0\.9\.5$')
-          - herdr_versions.results[1].stdout is search(' 0\.1\.22$')
-          - herdr_versions.results[2].stdout is search(' 0\.1\.22$')
+          - herdr_versions.results[1].stdout is search(' 0\.1\.23$')
+          - herdr_versions.results[2].stdout is search(' 0\.1\.23$')
         fail_msg: "{{ herdr_versions.results | map(attribute='stdout') | list }}"
 
     # What hc on another machine runs over SSH to find the core.
@@ -40,7 +40,7 @@
       register: herdr_binaries
       loop:
         - /usr/local/bin/herdr
-        - /usr/local/lib/herdr-core/0.1.22/herdr-core
+        - /usr/local/lib/herdr-core/0.1.23/herdr-core
 
     - name: Assert the binaries belong to root
       ansible.builtin.assert:
@@ -122,7 +122,7 @@
         path: /home/code/.local/bin/herdr-core
       register: herdr_core_user_copy
 
-    # prepare left 0.1.21 there; the versions above show it was raised to 0.1.22.
+    # prepare left 0.1.21 there; the versions above show it was raised to 0.1.23.
     - name: Assert the user owns their herdr-core
       ansible.builtin.assert:
         that:
@@ -141,68 +141,38 @@
         that: herdr_core_seed_enabled.stdout == 'enabled'
         fail_msg: "herdr-core-seed.service is {{ herdr_core_seed_enabled.stdout }}"
 
-    # What the Herdr app or hc machine update does: hc swaps itself.
-    - name: Download herdr-core 0.1.23
-      ansible.builtin.get_url:
-        url: "https://releases.herdr.dev/core/0.1.23/herdr-core-linux-{{ ansible_facts['architecture'] }}.tar.gz"
-        dest: /tmp/herdr-core-0.1.23.tar.gz
-        checksum: "{{ checksums[ansible_facts['architecture']] }}"
-        mode: "0644"
+    # An image pinned at an older release must not take the box back.
+    - name: Include herdr role pinned at 0.1.22
+      ansible.builtin.include_role:
+        name: specsnl.specsops.herdr
       vars:
-        checksums:
-          x86_64: sha256:c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d
-          aarch64: sha256:7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d
+        dev_user_name: code
+        herdr_core_version: "0.1.22"
+        herdr_core_checksums:
+          x86_64: sha256:3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
+          aarch64: sha256:98757985245d45f8d73dd85e68b139b7f167c28488bb89edd9834c3f5a5cf4cf
 
-    # Not in /tmp: Molecule's /tmp is a noexec tmpfs, and hc runs what it swaps in.
-    - name: Create a directory for herdr-core 0.1.23
-      ansible.builtin.file:
-        path: /home/code/hc-0.1.23
-        state: directory
-        owner: code
-        group: code
-        mode: "0755"
-
-    - name: Unpack herdr-core 0.1.23
-      ansible.builtin.unarchive:
-        src: /tmp/herdr-core-0.1.23.tar.gz
-        dest: /home/code/hc-0.1.23
-        remote_src: true
-        include:
-          - herdr-core
-        owner: code
-        group: code
-
-    - name: Update hc as the dev user
-      ansible.builtin.command:
-        argv: [su, --login, code, --command, "hc update --from /home/code/hc-0.1.23/herdr-core"]
-      changed_when: true
-
-    # The boot seed must not take the box back to the image's release.
-    - name: Run the seed unit
-      ansible.builtin.systemd_service:
-        name: herdr-core-seed.service
-        state: started
-
-    - name: Read hc's version after the update and the seed
+    - name: Read hc's version after the older pin
       ansible.builtin.command:
         argv: [su, --login, code, --command, "hc --version"]
-      register: herdr_core_updated
+      register: herdr_core_kept
       changed_when: false
 
-    - name: Assert the update stuck
+    - name: Assert the newer copy was kept
       ansible.builtin.assert:
-        that: herdr_core_updated.stdout is search(' 0\.1\.23$')
-        fail_msg: "{{ herdr_core_updated.stdout }}"
+        that: herdr_core_kept.stdout is search(' 0\.1\.23$')
+        fail_msg: "{{ herdr_core_kept.stdout }}"
 
     - name: Remove the user's herdr-core
       ansible.builtin.file:
         path: /home/code/.local/bin/herdr-core
         state: absent
 
+    # The unit now seeds 0.1.22, the pin of the run above.
     - name: Run the seed unit on a home without herdr-core
       ansible.builtin.systemd_service:
         name: herdr-core-seed.service
-        state: restarted
+        state: started
 
     - name: Read hc's version after seeding
       ansible.builtin.command:
@@ -214,6 +184,30 @@
       ansible.builtin.assert:
         that: herdr_core_reseeded.stdout is search(' 0\.1\.22$')
         fail_msg: "{{ herdr_core_reseeded.stdout }}"
+
+    # What the Herdr app or hc machine update does: hc swaps itself.
+    - name: Update hc to 0.1.23 as the dev user
+      ansible.builtin.command:
+        argv: [su, --login, code, --command, "hc update --from /usr/local/lib/herdr-core/0.1.23/herdr-core"]
+      changed_when: true
+
+    - name: Read hc's version after the update
+      ansible.builtin.command:
+        argv: [su, --login, code, --command, "hc --version"]
+      register: herdr_core_updated
+      changed_when: false
+
+    - name: Assert hc updated itself
+      ansible.builtin.assert:
+        that: herdr_core_updated.stdout is search(' 0\.1\.23$')
+        fail_msg: "{{ herdr_core_updated.stdout }}"
+
+    # Back to the defaults, so the seed unit has the role's own pin again.
+    - name: Include herdr role with its defaults
+      ansible.builtin.include_role:
+        name: specsnl.specsops.herdr
+      vars:
+        dev_user_name: code
 
     # The check below runs the role again, so it runs last.
     - name: Include herdr role with checksums that do not match
